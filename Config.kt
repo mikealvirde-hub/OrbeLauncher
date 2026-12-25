@@ -32,7 +32,8 @@ class Config : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(text(title, 16f)); if (sub != "") col.addView(text(sub, 13f, 0xFF9AA3BB.toInt()))
         r.addView(col, LinearLayout.LayoutParams(0, -2, 1f)); if (end != null) r.addView(end)
-        body.addView(r)
+        r.background = card(dp(18).toFloat(), 0xCC26304F.toInt(), 0xCC121829.toInt()); r.elevation = dp(6).toFloat()
+        body.addView(r, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(5), dp(12), dp(5)) })
     }
     private fun head(t: String) { body.addView(text(t, 13f, 0xFF8FA6F0.toInt()).apply { setPadding(dp(20), dp(18), dp(20), dp(4)) }) }
     private fun sw(title: String, sub: String, key: String, def: Boolean) {
@@ -49,11 +50,11 @@ class Config : Activity() {
         })
         body.addView(label); body.addView(bar)
     }
-    private fun pick(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show() }
+    private fun pick(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show().glass() }
     private fun shape() { val n = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota"); row("Forma de los iconos", n[st.optInt("shape", 1)]) { pick("Forma", n) { st.put("shape", it); save(); render() } } }
 
     private fun render() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF141A2B.toInt()); fitsSystemWindows = true }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = aurora(); fitsSystemWindows = true }
         val title = if (page == "") "Orbe Launcher" else "←  $page"
         root.addView(text(title, 22f).apply { setPadding(dp(20), dp(18), dp(20), dp(12)); setOnClickListener { if (page != "") onBackPressed() } })
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -79,7 +80,7 @@ class Config : Activity() {
         listOf("Pantalla de inicio" to "Cuadrícula, iconos, dock y páginas", "Cajón de aplicaciones" to "Diseño, búsqueda y apps ocultas", "Apariencia" to "Iconos, barra de notificaciones y animaciones", "Gestos y entradas" to "Los 11 gestos del escritorio", "Copia de seguridad y restaurar" to "Archivo, portapapeles y restablecer")
             .forEach { (t, s) -> row(t, s) { page = t; render() } }
         row("Elegir como launcher", "Ajustes de Android") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("Pendiente", "Carpetas, tarjetas, temas, feed, integraciones e insignias")
+        row("Pendiente", "Tarjetas, temas, feed, integraciones e insignias")
     }
     private fun sub() {
         when (page) {
@@ -92,6 +93,7 @@ class Config : Activity() {
             "Cajón de aplicaciones" -> {
                 slider("Columnas del cajón", "dcols", 3, 10, st.optInt("cols", 5)); slider("Opacidad del fondo", "dalpha", 0, 100, 90)
                 sw("Barra de búsqueda en el cajón", "", "dsearch", false); sw("Mostrar teclado al abrir", "Requiere la barra de búsqueda", "kb", false)
+                slider("Espaciado vertical", "dpad", 4, 48, 24)
                 row("Ocultar aplicaciones", "Elige cuáles no aparecen") { hide() }
             }
             "Apariencia" -> {

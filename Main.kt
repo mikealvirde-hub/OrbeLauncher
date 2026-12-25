@@ -41,6 +41,7 @@ class Main : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         st = JSONObject(prefs.getString("s", def)!!)
+        if (!st.has("v3")) { st.put("v3", true).put("dcols", 7).put("size", 68).put("dpad", 24); save() }
         la = getSystemService(LauncherApps::class.java)
         wm = AppWidgetManager.getInstance(this)
         host = AppWidgetHost(this, 7)
@@ -60,7 +61,7 @@ class Main : Activity() {
         load()
     }
     override fun onStart() { super.onStart(); host.startListening() }
-    override fun onStop() { super.onStop(); host.stopListening() }
+    override fun onStop() { super.onStop(); folder?.dismiss(); host.stopListening() }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); page = 0; render() }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); render() }
     @Deprecated("Deprecated in Java") override fun onBackPressed() { if (drawer != null) render() }
@@ -75,22 +76,84 @@ class Main : Activity() {
     }
     }
     private fun shaped(d: Drawable, s: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); val f = s.toFloat()
-        val r = floatArrayOf(.5f, .32f, .08f, .5f)[st.getInt("shape")] * f
-        val radii = FloatArray(8) { r }; if (st.getInt("shape") == 3) { radii[4] = f * .08f; radii[5] = f * .08f }
-        c.clipPath(Path().apply { addRoundRect(0f, 0f, f, f, radii, Path.Direction.CW) })
-        if (d is AdaptiveIconDrawable) listOfNotNull(d.background, d.foreground).forEach { it.setBounds(-s / 4, -s / 4, s * 5 / 4, s * 5 / 4); it.draw(c) }
-        else { d.setBounds(0, 0, s, s); d.draw(c) }
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); val f = s.toFloat(); val k = st.getInt("shape")
+        val box = RectF(f * .05f, f * .03f, f * .95f, f * .93f)
+        val r = floatArrayOf(.5f, .34f, .1f, .5f)[k] * box.width()
+        val radii = FloatArray(8) { r }; if (k == 3) { radii[4] = f * .08f; radii[5] = f * .08f }
+        val path = Path().apply { addRoundRect(box, radii, Path.Direction.CW) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF3F5F9.toInt(); setShadowLayer(f * .05f, 0f, f * .035f, 0xA0000000.toInt()) }
+        c.drawPath(path, p)
+        c.save(); c.clipPath(path)
+        val x = box.left.toInt(); val y = box.top.toInt(); val w = box.width().toInt()
+        if (d is AdaptiveIconDrawable) listOfNotNull(d.background, d.foreground).forEach { it.setBounds(x - w / 4, y - w / 4, x + w * 5 / 4, y + w * 5 / 4); it.draw(c) }
+        else { d.setBounds(x + w / 8, y + w / 8, x + w * 7 / 8, y + w * 7 / 8); d.draw(c) }
+        c.restore()
+        p.clearShadowLayer(); p.style = Paint.Style.STROKE; p.strokeWidth = f * .015f
+        p.color = Color.WHITE; p.shader = LinearGradient(0f, 0f, 0f, f, 0x99FFFFFF.toInt(), 0x11FFFFFF, Shader.TileMode.CLAMP)
+        c.drawPath(path, p)
         return bmp
     }
     private fun open(a: App) = la.startMainActivity(a.cn, Process.myUserHandle(), null, null)
 
-    private fun cell(a: App, label: Boolean): View = LinearLayout(this).apply {
+    private fun tile(icon: Bitmap, name: String, label: Boolean, click: () -> Unit, long: () -> Unit): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10))
-        addView(ImageView(context).apply { setImageBitmap(a.icon); elevation = dp(4).toFloat() }, dp(st.getInt("size")), dp(st.getInt("size")))
-        if (label) addView(TextView(context).apply { text = a.name; textSize = 12f; gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(Color.WHITE); setShadowLayer(6f, 0f, 2f, Color.BLACK) })
-        setOnClickListener { open(a) }
-        setOnLongClickListener { appMenu(a); true }
+        addView(ImageView(context).apply { setImageBitmap(icon) }, dp(st.getInt("size")), dp(st.getInt("size")))
+        if (label) addView(TextView(context).apply { text = name; textSize = 13f; typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL); gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(Color.WHITE); setPadding(dp(4), dp(4), dp(4), 0); setShadowLayer(6f, 0f, 2f, Color.BLACK) })
+        setOnClickListener { click() }
+        setOnLongClickListener { long(); true }
+    }
+    private fun cell(a: App, label: Boolean): View = tile(a.icon, a.name, label, { open(a) }, { appMenu(a) })
+
+    private var folder: Dialog? = null
+    private var tab: String? = null
+    private fun groups() = st.optJSONArray("groups") ?: JSONArray().also { st.put("groups", it) }
+    private fun gs() = (0 until groups().length()).map { groups().getJSONObject(it) }
+    private fun members(g: JSONObject) = list(g.getJSONArray("a"))
+    private fun item(id: String, label: Boolean): View? =
+        if (id.startsWith("f:")) gs().find { "f:" + it.getString("n") == id }?.let { folderCell(it, label) }
+        else apps.find { it.id == id }?.let { cell(it, label) }
+    private fun folderCell(g: JSONObject, label: Boolean): View {
+        val s = dp(st.getInt("size")); val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0xB01B2238.toInt() }
+        c.drawRoundRect(0f, 0f, s.toFloat(), s.toFloat(), s * .3f, s * .3f, p)
+        p.color = Color.BLACK
+        val m = members(g).mapNotNull { id -> apps.find { it.id == id } }.take(9)
+        m.forEachIndexed { i, a -> val x = s * (.08f + .29f * (i % 3)); val y = s * (.08f + .29f * (i / 3)); c.drawBitmap(a.icon, null, RectF(x, y, x + s * .26f, y + s * .26f), p) }
+        return tile(bmp, g.getString("n"), label, { openFolder(g) }, { groupMenu(g) })
+    }
+    private fun openFolder(g: JSONObject) {
+        val d = Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(28), dp(32), dp(28), dp(32)) }
+        box.addView(TextView(this).apply { text = g.getString("n"); textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
+        val gl = GridLayout(this).apply { columnCount = 4 }
+        members(g).mapNotNull { id -> apps.find { it.id == id } }.forEach { gl.addView(cell(it, true), GridLayout.LayoutParams().apply { width = dp(96) }) }
+        box.addView(ScrollView(this).apply { addView(gl) })
+        d.setContentView(box); d.show(); d.glass(); folder = d
+    }
+    private fun refresh() { val open = drawer != null; folder?.dismiss(); save(); render(); if (open) showDrawer() }
+    private fun ask(title: String, f: (String) -> Unit) {
+        val e = EditText(this).apply { isSingleLine = true; setTextColor(Color.WHITE) }
+        AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("Guardar") { _, _ ->
+            val n = e.text.toString().trim(); if (n != "" && gs().none { it.getString("n") == n }) f(n) }.show().glass()
+    }
+    private fun leave(id: String) { gs().forEach { g -> g.put("a", JSONArray(members(g).filter { it != id })) } }
+    private fun move(a: App) {
+        val names = gs().map { it.getString("n") } + "+ Nueva carpeta"
+        menu("Mover a", names.toTypedArray()) { i ->
+            if (i < names.size - 1) { leave(a.id); groups().getJSONObject(i).getJSONArray("a").put(a.id); refresh() }
+            else ask("Nombre de la carpeta") { n -> leave(a.id); groups().put(JSONObject().put("n", n).put("a", JSONArray().put(a.id)).put("tab", false)); refresh() }
+        }
+    }
+    private fun groupMenu(g: JSONObject): Unit = menu(g.getString("n"), arrayOf(if (g.optBoolean("tab")) "Convertir en carpeta" else "Convertir en pestaña", "Renombrar", "Poner o quitar en esta pantalla", "Eliminar")) { i ->
+        val id = "f:" + g.getString("n")
+        fun drop(new: String?) { val all = (0 until pages().length()).map { pages().getJSONArray(it) } + st.getJSONArray("dock")
+            all.forEach { a -> for (j in a.length() - 1 downTo 0) if (a.getString(j) == id) { if (new == null) a.remove(j) else a.put(j, new) } } }
+        when (i) {
+            0 -> { g.put("tab", !g.optBoolean("tab")); tab = null; refresh() }
+            1 -> ask("Nuevo nombre") { n -> drop("f:$n"); g.put("n", n); tab = null; refresh() }
+            2 -> { val l = list(pages().getJSONArray(page)).toMutableList(); if (!l.remove(id)) l.add(id); pages().put(page, JSONArray(l)); refresh() }
+            3 -> { drop(null); groups().remove(gs().indexOfFirst { it.getString("n") == g.getString("n") }); tab = null; refresh() }
+        }
     }
     private fun glass() = GradientDrawable().apply { setColor(0x8010141F.toInt()); cornerRadius = dp(28).toFloat() }
 
@@ -106,34 +169,55 @@ class Main : Activity() {
         val w = st.getJSONArray("wid").getJSONArray(page)
         for (i in 0 until w.length()) { val id = w.getInt(i); wm.getAppWidgetInfo(id)?.let { col.addView(host.createView(this, id, it), -1, dp(150)) } }
         val g = GridLayout(this).apply { columnCount = st.getInt("cols") }
-        list(pages().getJSONArray(page)).mapNotNull { id -> apps.find { it.id == id } }.forEach {
-            g.addView(cell(it, st.getBoolean("labels")), GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
+        list(pages().getJSONArray(page)).mapNotNull { item(it, st.getBoolean("labels")) }.forEach {
+            g.addView(it, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
         col.addView(g, -1, 0); (g.layoutParams as LinearLayout.LayoutParams).weight = 1f
         if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
         if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass(); minimumHeight = dp(80)
-            list(st.getJSONArray("dock")).mapNotNull { id -> apps.find { it.id == id } }.forEach { addView(cell(it, false), LinearLayout.LayoutParams(0, -2, 1f)) } })
+            list(st.getJSONArray("dock")).mapNotNull { item(it, false) }.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } })
         root.addView(col)
     }
 
     private fun showDrawer() {
-        val hidden = list(st.getJSONArray("hidden")); var shown = apps.filter { it.id !in hidden }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.argb(st.optInt("dalpha", 90) * 255 / 100, 12, 15, 24)); setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
+        val hidden = list(st.getJSONArray("hidden")); fun entries(q: String): List<String> {
+            val ok = apps.filter { it.id !in hidden && it.name.contains(q, true) }.map { it.id }
+            if (q != "") return ok
+            val t = gs().find { it.getString("n") == tab }
+            if (t != null) return ok.filter { it in members(t) }
+            val used = gs().flatMap { members(it) }.toSet()
+            return gs().filter { !it.optBoolean("tab") }.map { "f:" + it.getString("n") } + ok.filter { it !in used }
+        }
+        var shown = entries("")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(0f, 0xFF1A2342.toInt(), 0xFF090C15.toInt()).apply { alpha = st.optInt("dalpha", 90) * 255 / 100 }; setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
         val q = EditText(this).apply { hint = "Buscar apps"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         val gv = GridView(this).apply { numColumns = st.optInt("dcols", st.getInt("cols")) }
         val ad = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, v: View?, p: ViewGroup?) = cell(shown[i], true)
+            override fun getView(i: Int, v: View?, p: ViewGroup?): View { val x = item(shown[i], true) ?: View(this@Main); val y = dp(st.optInt("dpad", 24)); x.setPadding(0, y, 0, y); return x }
         }
         gv.adapter = ad
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { shown = apps.filter { it.id !in hidden && it.name.contains(s ?: "", true) }; ad.notifyDataSetChanged() }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { shown = entries(s?.toString() ?: ""); ad.notifyDataSetChanged() }
             override fun afterTextChanged(s: Editable?) {}
         })
-        if (st.optBoolean("dsearch")) box.addView(q); box.addView(gv); root.addView(box)
+        if (st.optBoolean("dsearch")) box.addView(q)
+        val tabs = gs().filter { it.optBoolean("tab") }
+        if (tabs.isNotEmpty()) {
+            val row = LinearLayout(this)
+            (listOf<JSONObject?>(null) + tabs).forEach { g ->
+                val n = g?.getString("n")
+                row.addView(TextView(this).apply { text = n ?: "Todas"; setTextColor(Color.WHITE); setPadding(dp(20), dp(10), dp(20), dp(10))
+                    if (n == tab) { background = card(dp(24).toFloat(), 0xFF5B74E0.toInt(), 0xFF35428C.toInt()); elevation = dp(8).toFloat() }
+                    setOnClickListener { tab = n; render(); showDrawer() }
+                    setOnLongClickListener { g?.let { groupMenu(it) }; true } }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(6), dp(8), dp(6), dp(8)) })
+            }
+            box.addView(HorizontalScrollView(this).apply { addView(row) })
+        }
+        box.addView(gv); root.addView(box)
         box.translationY = root.height.toFloat(); box.animate().translationY(0f).setDuration(ms()).start()
         if (st.optBoolean("dsearch") && st.optBoolean("kb")) q.post { q.requestFocus(); q.windowInsetsController?.show(WindowInsets.Type.ime()) }
         drawer = box; grid = gv
@@ -180,18 +264,20 @@ class Main : Activity() {
         return if (multi) true else super.dispatchTouchEvent(e)
     }
 
-    private fun menu(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show() }
+    private fun menu(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show().glass() }
     private fun toggle(key: String, id: String) { val l = list(st.getJSONArray(key)).toMutableList(); if (!l.remove(id)) l.add(id); st.put(key, JSONArray(l)); save(); render() }
-    private fun appMenu(a: App) = menu(a.name, arrayOf("Poner o quitar en esta pantalla", "Poner o quitar en el dock", "Ocultar del cajón", "Información")) { i ->
+    private fun appMenu(a: App): Unit = menu(a.name, arrayOf("Poner o quitar en esta pantalla", "Poner o quitar en el dock", "Ocultar del cajón", "Información", "Mover a carpeta", "Quitar de carpeta")) { i ->
         if (i < 2 && st.optBoolean("lock")) return@menu
         when (i) {
             0 -> { val l = list(pages().getJSONArray(page)).toMutableList(); if (!l.remove(a.id)) l.add(a.id); pages().put(page, JSONArray(l)); save(); render() }
             1 -> toggle("dock", a.id)
             2 -> toggle("hidden", a.id)
             3 -> la.startAppDetailsActivity(a.cn, Process.myUserHandle(), null, null)
+            4 -> move(a)
+            5 -> { leave(a.id); refresh() }
         }
     }
-    private fun editMenu() = menu("Editar inicio", arrayOf("Añadir pantalla", "Eliminar esta pantalla", "Añadir widget", "Quitar widgets", "Fondo de pantalla", "Ajustes")) { i ->
+    private fun editMenu(): Unit = menu("Editar inicio", arrayOf("Añadir pantalla", "Eliminar esta pantalla", "Añadir widget", "Quitar widgets", "Fondo de pantalla", "Ajustes")) { i ->
         val wid = st.getJSONArray("wid")
         if (i < 4 && st.optBoolean("lock")) return@menu
         when (i) {
