@@ -2,6 +2,7 @@ package mx.orbe.launcher
 import android.app.*
 import android.appwidget.*
 import android.content.*
+import android.content.ClipboardManager
 import android.content.pm.*
 import android.graphics.*
 import android.graphics.drawable.*
