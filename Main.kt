@@ -30,8 +30,6 @@ class Main : Activity() {
     private var drawer: View? = null
     private var grid: GridView? = null
     private var pending = 0
-    private val gestures = arrayOf("Deslizar arriba", "Deslizar abajo", "Doble toque", "Doble toque y arriba", "Doble toque y abajo", "Pellizcar", "Separar", "Dos dedos arriba", "Dos dedos abajo", "Girar horario", "Girar antihorario")
-    private val actions = arrayOf("Nada", "Abrir cajón", "Notificaciones", "Bloquear pantalla", "Ajustes", "Pantalla principal")
     private val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     private val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -98,10 +96,12 @@ class Main : Activity() {
 
     private fun render() {
         root.removeAllViews(); drawer = null
+        requestedOrientation = if (st.optBoolean("rotate", true)) -1 else 1
+        window.insetsController?.setSystemBarsAppearance(if (st.optBoolean("dark")) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
         window.insetsController?.let { it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (st.getBoolean("bar")) it.show(WindowInsets.Type.statusBars()) else it.hide(WindowInsets.Type.statusBars()) }
         page = page.coerceIn(0, pages().length() - 1)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(12)) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; val m = dp(st.optInt("margin", 16)); setPadding(m, dp(16), m, dp(12)) }
         if (st.getBoolean("search")) col.addView(TextView(this).apply { text = "Buscar"; setTextColor(Color.LTGRAY); background = glass(); setPadding(dp(22), dp(14), dp(22), dp(14)); setOnClickListener { showDrawer() } })
         val w = st.getJSONArray("wid").getJSONArray(page)
         for (i in 0 until w.length()) { val id = w.getInt(i); wm.getAppWidgetInfo(id)?.let { col.addView(host.createView(this, id, it), -1, dp(150)) } }
@@ -110,7 +110,7 @@ class Main : Activity() {
             g.addView(cell(it, st.getBoolean("labels")), GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
         col.addView(g, -1, 0); (g.layoutParams as LinearLayout.LayoutParams).weight = 1f
-        if (pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
+        if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
         if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass(); minimumHeight = dp(80)
             list(st.getJSONArray("dock")).mapNotNull { id -> apps.find { it.id == id } }.forEach { addView(cell(it, false), LinearLayout.LayoutParams(0, -2, 1f)) } })
         root.addView(col)
@@ -118,9 +118,9 @@ class Main : Activity() {
 
     private fun showDrawer() {
         val hidden = list(st.getJSONArray("hidden")); var shown = apps.filter { it.id !in hidden }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xE60C0F18.toInt()); setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.argb(st.optInt("dalpha", 90) * 255 / 100, 12, 15, 24)); setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
         val q = EditText(this).apply { hint = "Buscar apps"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
-        val gv = GridView(this).apply { numColumns = st.getInt("cols") }
+        val gv = GridView(this).apply { numColumns = st.optInt("dcols", st.getInt("cols")) }
         val ad = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
@@ -133,8 +133,9 @@ class Main : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { shown = apps.filter { it.id !in hidden && it.name.contains(s ?: "", true) }; ad.notifyDataSetChanged() }
             override fun afterTextChanged(s: Editable?) {}
         })
-        box.addView(q); box.addView(gv); root.addView(box)
-        box.translationY = root.height.toFloat(); box.animate().translationY(0f).setDuration(180).start()
+        if (st.optBoolean("dsearch")) box.addView(q); box.addView(gv); root.addView(box)
+        box.translationY = root.height.toFloat(); box.animate().translationY(0f).setDuration(ms()).start()
+        if (st.optBoolean("dsearch") && st.optBoolean("kb")) q.post { q.requestFocus(); q.windowInsetsController?.show(WindowInsets.Type.ime()) }
         drawer = box; grid = gv
     }
 
@@ -145,6 +146,9 @@ class Main : Activity() {
             3 -> global(8)
             4 -> settings()
             5 -> { page = 0; render() }
+            6 -> global(5)
+            7 -> global(3)
+            8 -> { st.put("showDock", !st.getBoolean("showDock")); save(); render() }
         }
     }
     private fun global(a: Int) { Acc.me?.performGlobalAction(a) ?: startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -168,8 +172,8 @@ class Main : Activity() {
                     return true
                 }
                 if (drawer != null) { if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
-                else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); page += if (dx < 0) 1 else -1; render()
-                    root.getChildAt(0).apply { translationX = if (dx < 0) root.width.toFloat() else -root.width.toFloat(); animate().translationX(0f).setDuration(180).start() }; return true }
+                else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); page += if (dx < 0) 1 else -1; if (st.optBoolean("loop")) page = (page + pages().length()) % pages().length(); render()
+                    root.getChildAt(0).apply { translationX = if (dx < 0) root.width.toFloat() else -root.width.toFloat(); animate().translationX(0f).setDuration(ms()).start() }; return true }
                 else if (abs(dy) > dp(60)) { cancel(e); run(if (dbl) (if (dy < 0) 3 else 4) else (if (dy < 0) 0 else 1)); return true }
             }
         }
@@ -179,6 +183,7 @@ class Main : Activity() {
     private fun menu(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show() }
     private fun toggle(key: String, id: String) { val l = list(st.getJSONArray(key)).toMutableList(); if (!l.remove(id)) l.add(id); st.put(key, JSONArray(l)); save(); render() }
     private fun appMenu(a: App) = menu(a.name, arrayOf("Poner o quitar en esta pantalla", "Poner o quitar en el dock", "Ocultar del cajón", "Información")) { i ->
+        if (i < 2 && st.optBoolean("lock")) return@menu
         when (i) {
             0 -> { val l = list(pages().getJSONArray(page)).toMutableList(); if (!l.remove(a.id)) l.add(a.id); pages().put(page, JSONArray(l)); save(); render() }
             1 -> toggle("dock", a.id)
@@ -188,6 +193,7 @@ class Main : Activity() {
     }
     private fun editMenu() = menu("Editar inicio", arrayOf("Añadir pantalla", "Eliminar esta pantalla", "Añadir widget", "Quitar widgets", "Fondo de pantalla", "Ajustes")) { i ->
         val wid = st.getJSONArray("wid")
+        if (i < 4 && st.optBoolean("lock")) return@menu
         when (i) {
             0 -> { pages().put(JSONArray()); wid.put(JSONArray()); page = pages().length() - 1 }
             1 -> if (pages().length() > 1) { clearWidgets(); pages().remove(page); wid.remove(page) }
@@ -211,26 +217,11 @@ class Main : Activity() {
     private fun place() { st.getJSONArray("wid").getJSONArray(page).put(pending); save(); render() }
     override fun onActivityResult(q: Int, r: Int, d: Intent?) { if (r != RESULT_OK) host.deleteAppWidgetId(pending) else if (q == 1) configure() else place() }
 
-    private fun settings() {
-        fun flip(k: String) { st.put(k, !st.getBoolean(k)) }
-        fun done() { save(); load() }
-        menu("Ajustes de Orbe", arrayOf("Columnas", "Tamaño de iconos", "Forma de iconos", "Mostrar u ocultar etiquetas", "Mostrar u ocultar dock", "Mostrar u ocultar búsqueda", "Mostrar u ocultar barra de estado", "Gestos", "Mostrar apps ocultas", "Copiar respaldo", "Restaurar del portapapeles", "Restablecer", "Elegir como launcher")) { i ->
-            val clip = getSystemService(ClipboardManager::class.java)
-            when (i) {
-                0 -> menu("Columnas", arrayOf("3", "4", "5", "6", "7", "8")) { st.put("cols", it + 3); done() }
-                1 -> menu("Tamaño", arrayOf("44", "56", "68", "80")) { st.put("size", 44 + it * 12); done() }
-                2 -> menu("Forma", shapes) { st.put("shape", it); done() }
-                3 -> { flip("labels"); done() }
-                4 -> { flip("showDock"); done() }
-                5 -> { flip("search"); done() }
-                6 -> { flip("bar"); done() }
-                7 -> menu("Gestos", gestures) { n -> menu(gestures[n], actions) { st.getJSONArray("g").put(n, it); save() } }
-                8 -> { st.put("hidden", JSONArray()); done() }
-                9 -> clip.setPrimaryClip(ClipData.newPlainText("orbe", st.toString()))
-                10 -> try { val n = JSONObject(clip.primaryClip!!.getItemAt(0).text.toString()); n.getJSONArray("pages"); n.getJSONArray("g"); st = n; done() } catch (x: Exception) { Toast.makeText(this, "Respaldo no válido", Toast.LENGTH_SHORT).show() }
-                11 -> { st = JSONObject(def); done() }
-                12 -> startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-            }
-        }
+    private fun settings() { save(); startActivity(Intent(this, Config::class.java)) }
+    override fun onResume() {
+        super.onResume()
+        val n = prefs.getString("s", def)!!
+        if (n != st.toString()) { st = JSONObject(n); load() }
     }
+    private fun ms() = if (st.optBoolean("anim", true)) 180L else 0L
 }
