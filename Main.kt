@@ -45,6 +45,10 @@ class Main : Activity() {
     var feed = false
     var searching = false
     var iconFor = ""
+    var toDock = false
+    var dpage = 0
+    var turn: ((Int) -> Unit)? = null
+    var backed = ""
     val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -76,7 +80,7 @@ class Main : Activity() {
         load()
     }
     override fun onStart() { super.onStart(); host.startListening() }
-    override fun onStop() { super.onStop(); folder?.dismiss(); host.stopListening() }
+    override fun onStop() { super.onStop(); folder?.dismiss(); backup(); host.stopListening() }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (hasWindowFocus() && drawer == null && page == 0) run(11) else { page = 0; render() } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); render() }
     @Deprecated("Deprecated in Java") override fun onBackPressed() { if (drawer != null) render() }
@@ -127,7 +131,12 @@ class Main : Activity() {
         c.drawCircle(x.width - r, r, r, p); p.color = Color.WHITE; p.textSize = r * 1.3f; p.textAlign = Paint.Align.CENTER
         c.drawText(if (n > 9) "9+" else n.toString(), x.width - r, r * 1.45f, p); return x
     }
-    fun cell(a: App, label: Boolean): View = tile(Badges.counts[a.cn.packageName]?.takeIf { st.optBoolean("badges", true) }?.let { badge(a.icon, it) } ?: a.icon, a.name, label, { open(a) }, { appMenu(a) })
+    fun photo(b: Bitmap, pic: Bitmap): Bitmap {
+        val x = b.copy(Bitmap.Config.ARGB_8888, true); val c = Canvas(x); val r = x.width * .22f
+        val box = RectF(x.width - r * 2, 0f, x.width.toFloat(), r * 2)
+        c.save(); c.clipPath(Path().apply { addOval(box, Path.Direction.CW) }); c.drawBitmap(pic, null, box, Paint(Paint.FILTER_BITMAP_FLAG)); c.restore(); return x
+    }
+    fun cell(a: App, label: Boolean): View = tile(Badges.photos[a.cn.packageName]?.takeIf { st.optBoolean("badges", true) && st.optBoolean("bphoto") }?.let { photo(a.icon, it) } ?: Badges.counts[a.cn.packageName]?.takeIf { st.optBoolean("badges", true) }?.let { badge(a.icon, it) } ?: a.icon, a.name, label, { open(a) }, { appMenu(a) })
 
     var folder: Dialog? = null
     var tab: String? = null
@@ -194,6 +203,10 @@ class Main : Activity() {
         col.addView(buildDesk(), LinearLayout.LayoutParams(-1, 0, 1f))
         if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
         if (st.optBoolean("dsb")) col.addView(TextView(this).apply { text = st.optString("stext", "Buscar"); setTextColor(Color.LTGRAY); background = glass(); setPadding(dp(22), dp(12), dp(22), dp(12)); setOnClickListener { searching = true; showDrawer() } }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        if (st.getBoolean("showDock") && st.has("dockw")) wm.getAppWidgetInfo(st.getInt("dockw"))?.let { info ->
+            val box = Hold(this, { onWidget = true }, { sheet("Widget del dock", listOf("✕  Quitar" to { host.deleteAppWidgetId(st.getInt("dockw")); st.remove("dockw"); save(); render() })) })
+            box.addView(host.createView(applicationContext, st.getInt("dockw"), info)); col.addView(box, -1, dp(90))
+        }
         if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass().apply { alpha = intArrayOf(255, 0, 255)[st.optInt("dstyle")]; if (st.optInt("dstyle") == 2) setColor(0xFF10141F.toInt()) }; minimumHeight = dp(80)
             list(st.getJSONArray("dock")).chunked(st.optInt("dockn", 5)).let { c -> dockPage = dockPage.coerceIn(0, maxOf(0, c.size - 1)); c.getOrNull(dockPage) ?: emptyList() }.mapNotNull { item(it, false) }.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } })
         root.addView(col)
@@ -209,7 +222,12 @@ class Main : Activity() {
             val top = if (st.optBoolean("freq")) ok.filter { obj("use").optInt(it) > 0 }.sortedByDescending { obj("use").optInt(it) }.take(st.optInt("dcols", 7)) else emptyList()
             return top + gs().filter { !it.optBoolean("tab") }.map { "f:" + it.getString("n") } + ok.filter { it !in used }
         }
-        var shown = entries("")
+        fun slice(q: String): List<String> {
+            val all = entries(q); if (st.optInt("dview") != 2) return all
+            val sheets = all.chunked(st.optInt("dcols", 7) * 5); dpage = dpage.coerceIn(0, maxOf(0, sheets.size - 1))
+            return sheets.getOrNull(dpage) ?: emptyList()
+        }
+        var shown = slice("")
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(0f, 0xFF1A2342.toInt(), 0xFF090C15.toInt()).apply { alpha = st.optInt("dalpha", 90) * 255 / 100 }; setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
         val q = EditText(this).apply { hint = "Buscar apps"; isSingleLine = true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY) }
         val gv = GridView(this).apply { numColumns = st.optInt("dcols", st.getInt("cols")) }
@@ -221,12 +239,13 @@ class Main : Activity() {
                 if (list && x is LinearLayout) { x.orientation = LinearLayout.HORIZONTAL; x.gravity = Gravity.CENTER_VERTICAL }; return x }
         }
         gv.adapter = ad
+        turn = { step -> dpage += step; shown = slice(q.text.toString()); ad.notifyDataSetChanged() }
         if (st.optInt("dview") == 1) gv.numColumns = 1
         gv.isFastScrollEnabled = st.optBoolean("fast")
         val found = LinearLayout(this)
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { results(s?.toString() ?: "", found); shown = entries(s?.toString() ?: ""); ad.notifyDataSetChanged() }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { results(s?.toString() ?: "", found); dpage = 0; shown = slice(s?.toString() ?: ""); ad.notifyDataSetChanged() }
             override fun afterTextChanged(s: Editable?) {}
         })
         val find = searching || st.optBoolean("dsearch"); searching = false
@@ -290,7 +309,8 @@ class Main : Activity() {
                     if (abs(r) > 25) run(if (r > 0) 9 else 10) else if (abs(z) > dp(60)) run(if (z < 0) 5 else 6) else if (abs(y) > dp(50)) run(if (y < 0) 7 else 8)
                     return true
                 }
-                if (drawer != null) { if (feed && dx < -dp(70) && abs(dx) > abs(dy)) { cancel(e); render(); return true }
+                if (drawer != null) { if (!feed && st.optInt("dview") == 2 && abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); turn?.invoke(if (dx < 0) 1 else -1); return true }
+                    if (feed && dx < -dp(70) && abs(dx) > abs(dy)) { cancel(e); render(); return true }
                     if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
                 else if (abs(dx) > dp(70) && abs(dx) > abs(dy) && st.getBoolean("showDock") && y0 > root.height - dp(110)) {
                     val n = st.getJSONArray("dock").length(); val per = st.optInt("dockn", 5); val total = maxOf(1, (n + per - 1) / per)
@@ -333,6 +353,11 @@ class Main : Activity() {
         Badges.changed = { runOnUiThread { if (drawer == null && drag == null && resizing == null) render() } }
         val n = prefs.getString("s", def)!!
         if (n != st.toString()) { st = JSONObject(n); load() } else if (drawer == null) render()
+    }
+    fun backup() {
+        val u = prefs.getString("auto", null) ?: return
+        val text = st.toString(); if (text == backed) return
+        io.execute { runCatching { contentResolver.openOutputStream(android.net.Uri.parse(u), "wt")?.use { it.write(text.toByteArray()) }; backed = text } }
     }
     fun ms() = if (st.optBoolean("anim", true)) 180L * st.optInt("speed", 100) / 100 else 0L
 }

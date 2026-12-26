@@ -100,7 +100,7 @@ class Config : Activity() {
             "Cajón de aplicaciones" -> {
                 slider("Columnas del cajón", "dcols", 3, 10, st.optInt("cols", 5)); slider("Opacidad del fondo", "dalpha", 0, 100, 90)
                 sw("Barra de búsqueda en el cajón", "", "dsearch", false); sw("Mostrar teclado al abrir", "Requiere la barra de búsqueda", "kb", false)
-                ch("Vista", "dview", arrayOf("Cuadrícula", "Lista")); sw("Barra de desplazamiento rápido", "", "fast", false); sw("Más usadas primero", "", "freq", false)
+                ch("Vista", "dview", arrayOf("Cuadrícula", "Lista", "Horizontal")); sw("Barra de desplazamiento rápido", "", "fast", false); sw("Más usadas primero", "", "freq", false)
                 slider("Espaciado vertical", "dpad", 4, 48, 24)
                 row("Ocultar aplicaciones", "Elige cuáles no aparecen") { hide() }
             }
@@ -111,6 +111,7 @@ class Config : Activity() {
                 shape(); val tn = arrayOf("Azul noche", "Esmeralda", "Ciruela", "Negro puro", "Colores del fondo", "Según la hora")
                 row("Tema de menús", tn[st.optInt("theme", 0)]) { pick("Tema", tn) { st.put("theme", it); skin = if (it > 3) 0 else it; save(); render() } }
                 sw("Insignias de notificación", "Contador sobre los iconos", "badges", true)
+                sw("Insignias con foto", "Muestra la imagen de la notificación", "bphoto", false)
                 row("Permitir insignias", "Acceso a notificaciones de Android") { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
                 sw("Rotación de pantalla", "", "rotate", true); sw("Animaciones", "", "anim", true)
                 head("Barra de notificaciones"); sw("Mostrar barra", "", "bar", true); sw("Iconos oscuros", "Para fondos claros", "dark", false)
@@ -143,10 +144,12 @@ class Config : Activity() {
             "Labs" -> {
                 sw("Superposición", "Widgets e iconos unos sobre otros", "overlap", false)
                 slider("Duración de animaciones %", "speed", 30, 200, 100)
-                row("Depuración", "Versión 0.8 · Android ${android.os.Build.VERSION.SDK_INT}")
+                row("Depuración", "Versión 0.9 · Android ${android.os.Build.VERSION.SDK_INT}")
             }
             else -> {
                 row("Exportar a un archivo", "Guarda ajustes y posiciones") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "orbe.json"), 1) }
+                row("Respaldo automático", if (prefs.getString("auto", null) == null) "Elige un archivo (puede ser en Drive)" else "Activado · toca para cambiarlo") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "orbe-auto.json"), 4) }
+                row("Desactivar respaldo automático", "") { prefs.edit().remove("auto").apply(); render() }
                 row("Restaurar desde archivo", "Los widgets se vuelven a añadir a mano") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2) }
                 row("Restaurar del portapapeles", "Respaldo de la versión 0.1") { restore(getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text.toString()) }
                 row("Restablecer valores", "Empezar de cero") { AlertDialog.Builder(this).setMessage("¿Borrar tu diseño y ajustes?").setPositiveButton("Borrar") { _, _ -> prefs.edit().remove("s").apply(); finish() }.setNegativeButton("Cancelar", null).show() }
@@ -162,13 +165,18 @@ class Config : Activity() {
     private fun restore(s: String) {
         try {
             val n = JSONObject(s); n.getJSONArray("pages"); n.getJSONArray("g"); n.getJSONArray("dock"); n.getJSONArray("hidden")
-            n.put("wid", JSONArray(List(n.getJSONArray("pages").length()) { JSONArray() })); st = n; save(); Toast.makeText(this, "Restaurado", Toast.LENGTH_SHORT).show()
+            n.put("wid", JSONArray(List(n.getJSONArray("pages").length()) { JSONArray() })); n.remove("dockw"); st = n; save(); Toast.makeText(this, "Restaurado", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) { Toast.makeText(this, "Respaldo no válido", Toast.LENGTH_SHORT).show() }
     }
     override fun onActivityResult(q: Int, r: Int, d: Intent?) {
         val u = d?.data ?: return
         if (r != RESULT_OK) return
-        if (q == 1) contentResolver.openOutputStream(u)?.use { it.write(st.toString().toByteArray()) }
+        if (q == 4) {
+            runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                contentResolver.openOutputStream(u, "wt")?.use { it.write(st.toString().toByteArray()) }; prefs.edit().putString("auto", u.toString()).apply() }
+                .onFailure { Toast.makeText(this, "Ese lugar no permite respaldo automático", Toast.LENGTH_LONG).show() }
+            render()
+        } else if (q == 1) contentResolver.openOutputStream(u)?.use { it.write(st.toString().toByteArray()) }
         else contentResolver.openInputStream(u)?.use { restore(it.readBytes().decodeToString()) }
     }
 }

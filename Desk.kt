@@ -147,7 +147,8 @@ fun Main.sheet(title: String, opts: List<Pair<String, () -> Unit>>) {
 }
 fun Main.itemMenu(o: JSONObject) { desk?.post { popup(o) } }
 fun Main.editMenu() = sheet("Editar inicio", listOf(
-    "▦  Widgets" to { widgetPicker() },
+    "▦  Widgets" to { toDock = false; widgetPicker() },
+    "▁  Widget en el dock" to { toDock = true; widgetPicker() },
     "🖼  Fondo" to { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Fondo")) },
     "＋  Nueva pantalla" to { pages().put(JSONArray()); page = pages().length() - 1; save(); render() },
     "－  Quitar pantalla" to { if (pages().length() > 1) { items(page).filter { it.has("wg") }.forEach { host.deleteAppWidgetId(it.getInt("wg")) }; pages().remove(page); save(); render() } },
@@ -184,5 +185,6 @@ fun Main.widgetPicker() {
 fun Main.configure() { if (wm.getAppWidgetInfo(pending)?.configure != null) host.startAppWidgetConfigureActivityForResult(this, pending, 0, 2, null) else place() }
 fun Main.place() {
     val i = wm.getAppWidgetInfo(pending) ?: return
+    if (toDock) { toDock = false; st.put("dockw", pending); save(); render(); return }
     val (w, h) = span(i); addItem(JSONObject().put("wg", pending), w, h); save(); render()
 }
