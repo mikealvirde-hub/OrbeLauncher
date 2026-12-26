@@ -14,7 +14,7 @@ import org.json.JSONObject
 class Config : Activity() {
     companion object {
         val gestures = arrayOf("Deslizar arriba", "Deslizar abajo", "Doble toque", "Doble toque y arriba", "Doble toque y abajo", "Pellizcar", "Pellizco inverso", "Dos dedos arriba", "Dos dedos abajo", "Girar a la derecha", "Girar a la izquierda")
-        val actions = arrayOf("Ninguno", "Cajón de aplicaciones", "Expandir notificaciones", "Bloquear pantalla", "Ajustes de Orbe", "Página principal", "Ajustes rápidos", "Aplicaciones recientes", "Alternar dock", "Abrir aplicación…")
+        val actions = arrayOf("Ninguno", "Cajón de aplicaciones", "Expandir notificaciones", "Bloquear pantalla", "Ajustes de Orbe", "Página principal", "Ajustes rápidos", "Aplicaciones recientes", "Alternar dock", "Abrir aplicación…", "Buscar")
     }
     private val prefs by lazy { getSharedPreferences("orbe", 0) }
     private lateinit var st: JSONObject
@@ -76,11 +76,14 @@ class Config : Activity() {
         } else sub()
         setContentView(root)
     }
+    private fun ch(title: String, key: String, n: Array<String>, def: Int = 0) { row(title, n[st.optInt(key, def)]) { pick(title, n) { st.put(key, it); save(); render() } } }
+    override fun onKeyDown(k: Int, e: KeyEvent): Boolean { if (k == KeyEvent.KEYCODE_VOLUME_DOWN) { e.startTracking(); return true }; return super.onKeyDown(k, e) }
+    override fun onKeyLongPress(k: Int, e: KeyEvent): Boolean { if (k == KeyEvent.KEYCODE_VOLUME_DOWN) { page = "Labs"; render(); return true }; return false }
     private fun main() {
-        listOf("Pantalla de inicio" to "Cuadrícula, iconos, dock y páginas", "Cajón de aplicaciones" to "Diseño, búsqueda y apps ocultas", "Apariencia" to "Iconos, barra de notificaciones y animaciones", "Gestos y entradas" to "Los 11 gestos del escritorio", "Copia de seguridad y restaurar" to "Archivo, portapapeles y restablecer")
+        listOf("Pantalla de inicio" to "Cuadrícula, iconos, dock y páginas", "Cajón de aplicaciones" to "Diseño, búsqueda y apps ocultas", "Apariencia" to "Iconos, barra de notificaciones y animaciones", "Gestos y entradas" to "Los 11 gestos del escritorio", "Tarjetas y feed" to "Panel a la izquierda", "Carpetas" to "Ventana, columnas, forma y color", "Buscar e integraciones" to "Contactos, accesos y web", "Copia de seguridad y restaurar" to "Archivo, portapapeles y restablecer")
             .forEach { (t, s) -> row(t, s) { page = t; render() } }
         row("Elegir como launcher", "Ajustes de Android") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("Pendiente", "Tarjetas, feed, integraciones y Labs")
+        row("Labs", "Mantén presionado bajar volumen")
     }
     private fun sub() {
         when (page) {
@@ -92,7 +95,7 @@ class Config : Activity() {
                 head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false); slider("Redondez de la barra", "sradius", 0, 28, 28); slider("Opacidad de la barra", "salpha", 0, 100, 60)
                 row("Texto de la barra", st.optString("stext", "Buscar")) { val e = EditText(this); AlertDialog.Builder(this).setView(e).setPositiveButton("Guardar") { _, _ -> st.put("stext", e.text.toString()); save(); render() }.show() }
                 head("Desplazamiento"); sw("Desplazamiento infinito", "De la última página a la primera", "loop", false); sw("Indicador de páginas", "", "dots", true)
-                head("Avanzado"); sw("Bloquear escritorio", "Impide cambios", "lock", false)
+                head("Avanzado"); sw("Bloquear escritorio", "Impide cambios", "lock", false); sw("Superposición de widgets", "Permite encimarlos", "overlap", false)
             }
             "Cajón de aplicaciones" -> {
                 slider("Columnas del cajón", "dcols", 3, 10, st.optInt("cols", 5)); slider("Opacidad del fondo", "dalpha", 0, 100, 90)
@@ -119,6 +122,27 @@ class Config : Activity() {
                         g.put(n, c); save(); render()
                         if (c == 9) { val l = getSystemService(LauncherApps::class.java).getActivityList(null, Process.myUserHandle()).sortedBy { it.label.toString().lowercase() }
                             pick("Aplicación", l.map { it.label.toString() }.toTypedArray()) { ga.put("$n", l[it].componentName.flattenToString()); save(); render() } } } } }
+            }
+            "Tarjetas y feed" -> {
+                sw("Página del feed", "Desliza a la derecha en la primera pantalla", "feed", true)
+                val n = arrayOf("Nunca", "Siempre", "Solo mañana", "Solo tarde", "Solo noche")
+                listOf("date" to "Fecha y hora", "battery" to "Batería", "alarm" to "Próxima alarma", "agenda" to "Agenda", "note" to "Nota").forEach { (k, t) -> ch(t, "c_$k", n, 1) }
+                row("Permitir calendario", "Para la tarjeta de agenda") { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 3) }
+            }
+            "Carpetas" -> {
+                ch("Ventana", "fmode", arrayOf("Flotante", "Pantalla completa")); slider("Columnas", "fcols", 3, 6, 4)
+                ch("Forma de la vista previa", "fshape", arrayOf("Redondeada", "Círculo", "Cuadrada")); ch("Fondo", "fcolor", arrayOf("Azul", "Claro", "Negro", "Transparente"))
+            }
+            "Buscar e integraciones" -> {
+                row("Cómo buscar", "Asigna el gesto Buscar o activa la barra de búsqueda")
+                sw("Buscar contactos", "", "contacts", true)
+                row("Permitir contactos", "Permiso de Android") { requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 3) }
+                row("Accesos de apps", "Aparecen si Orbe es tu launcher predeterminado")
+            }
+            "Labs" -> {
+                sw("Superposición", "Widgets e iconos unos sobre otros", "overlap", false)
+                slider("Duración de animaciones %", "speed", 30, 200, 100)
+                row("Depuración", "Versión 0.7 · Android ${android.os.Build.VERSION.SDK_INT}")
             }
             else -> {
                 row("Exportar a un archivo", "Guarda ajustes y posiciones") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "orbe.json"), 1) }

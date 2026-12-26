@@ -41,6 +41,8 @@ class Main : Activity() {
     var edge = -1
     var touched: JSONObject? = null
     var dockPage = 0
+    var feed = false
+    var searching = false
     val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -135,8 +137,8 @@ class Main : Activity() {
         else apps.find { it.id == id }?.let { cell(it, label) }
     fun folderCell(g: JSONObject, label: Boolean): View {
         val s = dp(st.getInt("size")); val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0xB01B2238.toInt() }
-        c.drawRoundRect(0f, 0f, s.toFloat(), s.toFloat(), s * .3f, s * .3f, p)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = intArrayOf(0xB01B2238.toInt(), 0x80FFFFFF.toInt(), 0xE6000000.toInt(), 0)[st.optInt("fcolor")] }
+        c.drawRoundRect(0f, 0f, s.toFloat(), s.toFloat(), s * floatArrayOf(.3f, .5f, .1f)[st.optInt("fshape")], s * floatArrayOf(.3f, .5f, .1f)[st.optInt("fshape")], p)
         p.color = Color.BLACK
         val m = members(g).mapNotNull { id -> apps.find { it.id == id } }.take(9)
         m.forEachIndexed { i, a -> val x = s * (.08f + .29f * (i % 3)); val y = s * (.08f + .29f * (i / 3)); c.drawBitmap(a.icon, null, RectF(x, y, x + s * .26f, y + s * .26f), p) }
@@ -146,10 +148,10 @@ class Main : Activity() {
         val d = Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(28), dp(32), dp(28), dp(32)) }
         box.addView(TextView(this).apply { text = g.getString("n"); textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
-        val gl = GridLayout(this).apply { columnCount = 4 }
+        val gl = GridLayout(this).apply { columnCount = st.optInt("fcols", 4) }
         members(g).mapNotNull { id -> apps.find { it.id == id } }.forEach { gl.addView(cell(it, true), GridLayout.LayoutParams().apply { width = dp(96) }) }
         box.addView(ScrollView(this).apply { addView(gl) })
-        d.setContentView(box); d.show(); d.glass(); folder = d
+        d.setContentView(box); d.show(); d.glass(); if (st.optInt("fmode") == 1) d.window?.setLayout(-1, -1); folder = d
     }
     fun refresh() { val open = drawer != null; folder?.dismiss(); save(); render(); if (open) showDrawer() }
     fun ask(title: String, f: (String) -> Unit) {
@@ -179,14 +181,14 @@ class Main : Activity() {
     fun glass() = GradientDrawable().apply { setColor(0x8010141F.toInt()); cornerRadius = dp(28).toFloat() }
 
     fun render() {
-        root.removeAllViews(); drawer = null; desk = null; resizing = null; frame = null; ensureDesk(); skin = st.optInt("theme", 0)
+        root.removeAllViews(); drawer = null; desk = null; feed = false; resizing = null; frame = null; ensureDesk(); skin = st.optInt("theme", 0)
         requestedOrientation = if (st.optBoolean("rotate", true)) -1 else 1
         window.insetsController?.setSystemBarsAppearance(if (st.optBoolean("dark")) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
         window.insetsController?.let { it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (st.getBoolean("bar")) it.show(WindowInsets.Type.statusBars()) else it.hide(WindowInsets.Type.statusBars()) }
         page = page.coerceIn(0, pages().length() - 1)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; val m = dp(st.optInt("margin", 16)); setPadding(m, dp(16), m, dp(12)) }
-        if (st.getBoolean("search")) col.addView(TextView(this).apply { text = st.optString("stext", "Buscar"); setTextColor(Color.LTGRAY); background = glass().apply { cornerRadius = dp(st.optInt("sradius", 28)).toFloat(); alpha = st.optInt("salpha", 60) * 255 / 100 }; setPadding(dp(22), dp(14), dp(22), dp(14)); setOnClickListener { showDrawer() } })
+        if (st.getBoolean("search")) col.addView(TextView(this).apply { text = st.optString("stext", "Buscar"); setTextColor(Color.LTGRAY); background = glass().apply { cornerRadius = dp(st.optInt("sradius", 28)).toFloat(); alpha = st.optInt("salpha", 60) * 255 / 100 }; setPadding(dp(22), dp(14), dp(22), dp(14)); setOnClickListener { searching = true; showDrawer() } })
         col.addView(buildDesk(), LinearLayout.LayoutParams(-1, 0, 1f))
         if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
         if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass(); minimumHeight = dp(80)
@@ -214,12 +216,14 @@ class Main : Activity() {
             override fun getView(i: Int, v: View?, p: ViewGroup?): View { val x = item(shown[i], true) ?: View(this@Main); val y = dp(st.optInt("dpad", 24)); x.setPadding(0, y, 0, y); return x }
         }
         gv.adapter = ad
+        val found = LinearLayout(this)
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { shown = entries(s?.toString() ?: ""); ad.notifyDataSetChanged() }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { results(s?.toString() ?: "", found); shown = entries(s?.toString() ?: ""); ad.notifyDataSetChanged() }
             override fun afterTextChanged(s: Editable?) {}
         })
-        if (st.optBoolean("dsearch")) box.addView(q)
+        val find = searching || st.optBoolean("dsearch"); searching = false
+        if (find) { box.addView(q); box.addView(HorizontalScrollView(this).apply { addView(found) }) }
         val tabs = gs().filter { it.optBoolean("tab") }
         if (tabs.isNotEmpty()) {
             val row = LinearLayout(this)
@@ -235,7 +239,7 @@ class Main : Activity() {
         box.addView(gv); root.addView(box)
         root.getChildAt(0).visibility = View.INVISIBLE
         box.translationY = root.height.toFloat(); box.animate().translationY(0f).setDuration(ms()).start()
-        if (st.optBoolean("dsearch") && st.optBoolean("kb")) q.post { q.requestFocus(); q.windowInsetsController?.show(WindowInsets.Type.ime()) }
+        if (find && (st.optBoolean("kb") || !st.optBoolean("dsearch"))) q.post { q.requestFocus(); q.windowInsetsController?.show(WindowInsets.Type.ime()) }
         drawer = box; grid = gv
     }
 
@@ -246,6 +250,7 @@ class Main : Activity() {
             3 -> global(8)
             4 -> settings()
             5 -> { page = 0; render() }
+            10 -> { searching = true; showDrawer() }
             9 -> apps.find { it.id == st.optJSONObject("ga")?.optString("$i") }?.let { open(it) }
             6 -> global(5)
             7 -> global(3)
@@ -278,11 +283,12 @@ class Main : Activity() {
                     if (abs(r) > 25) run(if (r > 0) 9 else 10) else if (abs(z) > dp(60)) run(if (z < 0) 5 else 6) else if (abs(y) > dp(50)) run(if (y < 0) 7 else 8)
                     return true
                 }
-                if (drawer != null) { if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
+                if (drawer != null) { if (feed && dx < -dp(70) && abs(dx) > abs(dy)) { cancel(e); render(); return true }
+                    if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
                 else if (abs(dx) > dp(70) && abs(dx) > abs(dy) && st.getBoolean("showDock") && y0 > root.height - dp(110)) {
                     val n = st.getJSONArray("dock").length(); val per = st.optInt("dockn", 5); val total = maxOf(1, (n + per - 1) / per)
                     cancel(e); dockPage = (dockPage + (if (dx < 0) 1 else -1) + total) % total; render(); return true }
-                else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); page += if (dx < 0) 1 else -1; if (st.optBoolean("loop")) page = (page + pages().length()) % pages().length(); render()
+                else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); if (dx > 0 && page == 0 && st.optBoolean("feed", true)) { showFeed(); return true }; page += if (dx < 0) 1 else -1; if (st.optBoolean("loop")) page = (page + pages().length()) % pages().length(); render()
                     root.getChildAt(0).apply { val s = if (dx < 0) 1f else -1f
                         when (st.optInt("fx")) { 1 -> { rotationY = 70f * s; translationX = root.width * .6f * s }
                             2 -> { scaleX = .75f; scaleY = .75f; alpha = 0f }
@@ -319,5 +325,5 @@ class Main : Activity() {
         val n = prefs.getString("s", def)!!
         if (n != st.toString()) { st = JSONObject(n); load() } else if (drawer == null) render()
     }
-    fun ms() = if (st.optBoolean("anim", true)) 180L else 0L
+    fun ms() = if (st.optBoolean("anim", true)) 180L * st.optInt("speed", 100) / 100 else 0L
 }

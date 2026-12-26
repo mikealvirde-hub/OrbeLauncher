@@ -109,7 +109,7 @@ fun Main.handleDrag(e: MotionEvent): Boolean {
                 2 -> w = (w + dx).coerceIn(1, cols() - x)
                 else -> h = (h + dy).coerceIn(1, rows() - y)
             }
-            if (items(page).none { it !== o && x < it.getInt("x") + it.getInt("w") && x + w > it.getInt("x") && y < it.getInt("y") + it.getInt("h") && y + h > it.getInt("y") }) {
+            if (st.optBoolean("overlap") || items(page).none { it !== o && x < it.getInt("x") + it.getInt("w") && x + w > it.getInt("x") && y < it.getInt("y") + it.getInt("h") && y + h > it.getInt("y") }) {
                 o.put("x", x).put("y", y).put("w", w).put("h", h); d.requestLayout(); f.invalidate() }
         }
         return true
@@ -133,7 +133,7 @@ fun Main.handleDrag(e: MotionEvent): Boolean {
         else { var n = 1; while (gs().any { it.getString("n") == "Carpeta $n" }) n++
             leave(t); groups().put(JSONObject().put("n", "Carpeta $n").put("a", JSONArray().put(t).put(app)).put("tab", false)); target.put("a", "f:Carpeta $n") }
         dropItem(page, o)
-    } else free(p, w, h, nx, ny, o)?.let { (x, y) -> dropItem(page, o); pages().getJSONArray(p).put(o.put("x", x).put("y", y)); page = p }
+    } else (if (st.optBoolean("overlap")) nx.coerceIn(0, maxOf(0, cols() - w)) to ny.coerceIn(0, maxOf(0, rows() - h)) else free(p, w, h, nx, ny, o))?.let { (x, y) -> dropItem(page, o); pages().getJSONArray(p).put(o.put("x", x).put("y", y)); page = p }
     save(); render(); return true
 }
 fun Main.sheet(title: String, opts: List<Pair<String, () -> Unit>>) {
