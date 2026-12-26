@@ -14,7 +14,7 @@ import org.json.JSONObject
 class Config : Activity() {
     companion object {
         val gestures = arrayOf("Deslizar arriba", "Deslizar abajo", "Doble toque", "Doble toque y arriba", "Doble toque y abajo", "Pellizcar", "Pellizco inverso", "Dos dedos arriba", "Dos dedos abajo", "Girar a la derecha", "Girar a la izquierda")
-        val actions = arrayOf("Ninguno", "Cajón de aplicaciones", "Expandir notificaciones", "Bloquear pantalla", "Ajustes de Orbe", "Página principal", "Ajustes rápidos", "Aplicaciones recientes", "Alternar dock")
+        val actions = arrayOf("Ninguno", "Cajón de aplicaciones", "Expandir notificaciones", "Bloquear pantalla", "Ajustes de Orbe", "Página principal", "Ajustes rápidos", "Aplicaciones recientes", "Alternar dock", "Abrir aplicación…")
     }
     private val prefs by lazy { getSharedPreferences("orbe", 0) }
     private lateinit var st: JSONObject
@@ -80,13 +80,14 @@ class Config : Activity() {
         listOf("Pantalla de inicio" to "Cuadrícula, iconos, dock y páginas", "Cajón de aplicaciones" to "Diseño, búsqueda y apps ocultas", "Apariencia" to "Iconos, barra de notificaciones y animaciones", "Gestos y entradas" to "Los 11 gestos del escritorio", "Copia de seguridad y restaurar" to "Archivo, portapapeles y restablecer")
             .forEach { (t, s) -> row(t, s) { page = t; render() } }
         row("Elegir como launcher", "Ajustes de Android") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("Pendiente", "Tarjetas, temas, feed, integraciones e insignias")
+        row("Pendiente", "Tarjetas, feed, integraciones y paquetes de iconos")
     }
     private fun sub() {
         when (page) {
             "Pantalla de inicio" -> {
-                head("Diseño"); slider("Columnas", "cols", 3, 10, 5); slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true)
-                head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false)
+                head("Diseño"); slider("Columnas", "cols", 3, 10, 5); slider("Filas", "rows", 4, 10, 6); slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true)
+                head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false); slider("Redondez de la barra", "sradius", 0, 28, 28); slider("Opacidad de la barra", "salpha", 0, 100, 60)
+                row("Texto de la barra", st.optString("stext", "Buscar")) { val e = EditText(this); AlertDialog.Builder(this).setView(e).setPositiveButton("Guardar") { _, _ -> st.put("stext", e.text.toString()); save(); render() }.show() }
                 head("Desplazamiento"); sw("Desplazamiento infinito", "De la última página a la primera", "loop", false); sw("Indicador de páginas", "", "dots", true)
                 head("Avanzado"); sw("Bloquear escritorio", "Impide cambios", "lock", false)
             }
@@ -97,13 +98,21 @@ class Config : Activity() {
                 row("Ocultar aplicaciones", "Elige cuáles no aparecen") { hide() }
             }
             "Apariencia" -> {
-                shape(); sw("Rotación de pantalla", "", "rotate", true); sw("Animaciones", "", "anim", true)
+                shape(); val tn = arrayOf("Azul noche", "Esmeralda", "Ciruela", "Negro puro")
+                row("Tema de menús", tn[st.optInt("theme", 0)]) { pick("Tema", tn) { st.put("theme", it); skin = it; save(); render() } }
+                sw("Insignias de notificación", "Contador sobre los iconos", "badges", true)
+                row("Permitir insignias", "Acceso a notificaciones de Android") { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
+                sw("Rotación de pantalla", "", "rotate", true); sw("Animaciones", "", "anim", true)
                 head("Barra de notificaciones"); sw("Mostrar barra", "", "bar", true); sw("Iconos oscuros", "Para fondos claros", "dark", false)
                 row("Fondo de pantalla", "Elegir fondo") { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Fondo")) }
             }
             "Gestos y entradas" -> {
                 val g = st.getJSONArray("g")
-                gestures.forEachIndexed { n, t -> row(t, actions[g.getInt(n)]) { pick(t, actions) { g.put(n, it); save(); render() } } }
+                gestures.forEachIndexed { n, t -> val ga = st.optJSONObject("ga") ?: JSONObject().also { st.put("ga", it) }
+                    row(t, if (g.getInt(n) == 9) "Abrir " + runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(ga.optString("$n").substringBefore('/'), 0)) }.getOrDefault("app") else actions[g.getInt(n)]) { pick(t, actions) { c ->
+                        g.put(n, c); save(); render()
+                        if (c == 9) { val l = getSystemService(LauncherApps::class.java).getActivityList(null, Process.myUserHandle()).sortedBy { it.label.toString().lowercase() }
+                            pick("Aplicación", l.map { it.label.toString() }.toTypedArray()) { ga.put("$n", l[it].componentName.flattenToString()); save(); render() } } } } }
             }
             else -> {
                 row("Exportar a un archivo", "Guarda ajustes y posiciones") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "orbe.json"), 1) }
