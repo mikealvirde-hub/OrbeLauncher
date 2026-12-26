@@ -80,7 +80,7 @@ class Config : Activity() {
         listOf("Pantalla de inicio" to "Cuadrícula, iconos, dock y páginas", "Cajón de aplicaciones" to "Diseño, búsqueda y apps ocultas", "Apariencia" to "Iconos, barra de notificaciones y animaciones", "Gestos y entradas" to "Los 11 gestos del escritorio", "Copia de seguridad y restaurar" to "Archivo, portapapeles y restablecer")
             .forEach { (t, s) -> row(t, s) { page = t; render() } }
         row("Elegir como launcher", "Ajustes de Android") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        row("Pendiente", "Tarjetas, feed, integraciones y paquetes de iconos")
+        row("Pendiente", "Tarjetas, feed, integraciones y Labs")
     }
     private fun sub() {
         when (page) {
@@ -88,7 +88,7 @@ class Config : Activity() {
                 head("Diseño"); row("Cuadrícula del escritorio", "${st.getInt("cols")} × ${st.optInt("rows", 6)}" + if (st.optBoolean("sub")) " · subcuadrícula" else "") { gridDialog(st) { save(); render() } }
                 slider("Radio de esquina del widget", "wradius", 0, 32, 16)
                 val fx = arrayOf("Deslizar", "Cubo", "Zoom"); row("Efecto de desplazamiento", fx[st.optInt("fx")]) { pick("Efecto", fx) { st.put("fx", it); save(); render() } }
-                slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true)
+                slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true); slider("Iconos por página del dock", "dockn", 3, 8, 5)
                 head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false); slider("Redondez de la barra", "sradius", 0, 28, 28); slider("Opacidad de la barra", "salpha", 0, 100, 60)
                 row("Texto de la barra", st.optString("stext", "Buscar")) { val e = EditText(this); AlertDialog.Builder(this).setView(e).setPositiveButton("Guardar") { _, _ -> st.put("stext", e.text.toString()); save(); render() }.show() }
                 head("Desplazamiento"); sw("Desplazamiento infinito", "De la última página a la primera", "loop", false); sw("Indicador de páginas", "", "dots", true)
@@ -101,6 +101,9 @@ class Config : Activity() {
                 row("Ocultar aplicaciones", "Elige cuáles no aparecen") { hide() }
             }
             "Apariencia" -> {
+                row("Paquete de iconos", st.optString("packName", "Del sistema")) { val l = iconPacks()
+                    pick("Paquete de iconos", (listOf("Del sistema") + l.map { it.second }).toTypedArray()) { i ->
+                        st.put("pack", if (i == 0) "" else l[i - 1].first).put("packName", if (i == 0) "Del sistema" else l[i - 1].second); save(); render() } }
                 shape(); val tn = arrayOf("Azul noche", "Esmeralda", "Ciruela", "Negro puro")
                 row("Tema de menús", tn[st.optInt("theme", 0)]) { pick("Tema", tn) { st.put("theme", it); skin = it; save(); render() } }
                 sw("Insignias de notificación", "Contador sobre los iconos", "badges", true)

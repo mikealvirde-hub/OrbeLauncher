@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.SET_WALLPAPER"/>
-  <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
+  <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent><intent><action android:name="org.adw.launcher.THEMES"/></intent><intent><action android:name="com.novalauncher.THEME"/></intent></queries>
   <application android:label="Orbe Launcher" android:icon="@mipmap/ic_launcher" android:theme="@style/T">
     <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode" android:windowSoftInputMode="adjustResize">

@@ -39,6 +39,8 @@ fun Main.popup(o: JSONObject) {
         menu("Color", arrayOf("Ninguno", "Negro", "Claro", "Azul", "Verde", "Ciruela")) { o.put("bg", c[it]); save(); render() } }
     gs().find { "f:" + it.getString("n") == id }?.let { g -> row("✎   Editar carpeta") { groupMenu(g) } }
     if (app != null) row("▤   Mover a carpeta") { move(app) }
+    if (o.has("a")) listOf("up" to "⇧   Deslizar arriba abre…", "down" to "⇩   Deslizar abajo abre…").forEach { (key, label) ->
+        row(label) { menu(label, (listOf("Ninguno") + apps.map { it.name }).toTypedArray()) { o.put(key, if (it == 0) "" else apps[it - 1].id); save() } } }
     pw.showAsDropDown(v)
 }
 fun Main.decorate(v: View, o: JSONObject) {

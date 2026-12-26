@@ -39,6 +39,8 @@ class Main : Activity() {
     var base = intArrayOf(0, 0, 1, 1)
     var frame: View? = null
     var edge = -1
+    var touched: JSONObject? = null
+    var dockPage = 0
     val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -78,8 +80,9 @@ class Main : Activity() {
     fun load() {
         io.execute {
         val size = dp(st.getInt("size"))
-        val l = la.getActivityList(null, Process.myUserHandle()).filter { it.componentName.packageName != packageName }
-            .map { App(it.componentName.flattenToString(), it.label.toString(), it.componentName, shaped(it.getIcon(0), size)) }
+        val pack = packIcons(st.optString("pack"))
+            val l = la.getActivityList(null, Process.myUserHandle()).filter { it.componentName.packageName != packageName }
+            .map { App(it.componentName.flattenToString(), it.label.toString(), it.componentName, pack(it.componentName)?.let { d -> Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, size, size); d.draw(Canvas(b)) } } ?: shaped(it.getIcon(0), size)) }
             .sortedBy { it.name.lowercase() }
         runOnUiThread { apps = l; render() }
     }
@@ -187,7 +190,7 @@ class Main : Activity() {
         col.addView(buildDesk(), LinearLayout.LayoutParams(-1, 0, 1f))
         if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
         if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass(); minimumHeight = dp(80)
-            list(st.getJSONArray("dock")).mapNotNull { item(it, false) }.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } })
+            list(st.getJSONArray("dock")).chunked(st.optInt("dockn", 5)).let { c -> dockPage = dockPage.coerceIn(0, maxOf(0, c.size - 1)); c.getOrNull(dockPage) ?: emptyList() }.mapNotNull { item(it, false) }.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } })
         root.addView(col)
     }
 
@@ -259,7 +262,10 @@ class Main : Activity() {
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (handleDrag(e)) return true
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) onWidget = false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { onWidget = false; touched = null
+            desk?.let { d -> val a = IntArray(2); d.getLocationInWindow(a)
+                val x = ((e.x - a[0]) / maxOf(1, d.cw)).toInt(); val y = ((e.y - a[1]) / maxOf(1, d.ch)).toInt()
+                touched = items(page).find { it.has("a") && x >= it.getInt("x") && x < it.getInt("x") + it.getInt("w") && y >= it.getInt("y") && y < it.getInt("y") + it.getInt("h") } } }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; multi = false; dbl = SystemClock.uptimeMillis() - tap < 300 }
             MotionEvent.ACTION_POINTER_DOWN -> if (drawer == null && e.pointerCount == 2) { multi = true; two = geo(e); now = two; cancel(e) }
@@ -273,13 +279,19 @@ class Main : Activity() {
                     return true
                 }
                 if (drawer != null) { if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
+                else if (abs(dx) > dp(70) && abs(dx) > abs(dy) && st.getBoolean("showDock") && y0 > root.height - dp(110)) {
+                    val n = st.getJSONArray("dock").length(); val per = st.optInt("dockn", 5); val total = maxOf(1, (n + per - 1) / per)
+                    cancel(e); dockPage = (dockPage + (if (dx < 0) 1 else -1) + total) % total; render(); return true }
                 else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); page += if (dx < 0) 1 else -1; if (st.optBoolean("loop")) page = (page + pages().length()) % pages().length(); render()
                     root.getChildAt(0).apply { val s = if (dx < 0) 1f else -1f
                         when (st.optInt("fx")) { 1 -> { rotationY = 70f * s; translationX = root.width * .6f * s }
                             2 -> { scaleX = .75f; scaleY = .75f; alpha = 0f }
                             else -> translationX = root.width * s }
                         animate().translationX(0f).rotationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(ms()).start() }; return true }
-                else if (abs(dy) > dp(60)) { cancel(e); run(if (dbl) (if (dy < 0) 3 else 4) else (if (dy < 0) 0 else 1)); return true }
+                else if (abs(dy) > dp(60)) { cancel(e)
+                    val own = touched?.optString(if (dy < 0) "up" else "down") ?: ""
+                    if (own != "") { apps.find { it.id == own }?.let { open(it) }; return true }
+                    run(if (dbl) (if (dy < 0) 3 else 4) else (if (dy < 0) 0 else 1)); return true }
             }
         }
         return if (multi) true else super.dispatchTouchEvent(e)
