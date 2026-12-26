@@ -4,6 +4,7 @@ import android.appwidget.*
 import android.content.*
 import android.content.ClipboardManager
 import android.content.pm.*
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.*
 import android.graphics.drawable.*
 import android.os.*
@@ -43,6 +44,7 @@ class Main : Activity() {
     var dockPage = 0
     var feed = false
     var searching = false
+    var iconFor = ""
     val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -75,7 +77,7 @@ class Main : Activity() {
     }
     override fun onStart() { super.onStart(); host.startListening() }
     override fun onStop() { super.onStop(); folder?.dismiss(); host.stopListening() }
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); page = 0; render() }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (hasWindowFocus() && drawer == null && page == 0) run(11) else { page = 0; render() } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); render() }
     @Deprecated("Deprecated in Java") override fun onBackPressed() { if (drawer != null) render() }
 
@@ -84,7 +86,7 @@ class Main : Activity() {
         val size = dp(st.getInt("size"))
         val pack = packIcons(st.optString("pack"))
             val l = la.getActivityList(null, Process.myUserHandle()).filter { it.componentName.packageName != packageName }
-            .map { App(it.componentName.flattenToString(), it.label.toString(), it.componentName, pack(it.componentName)?.let { d -> Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, size, size); d.draw(Canvas(b)) } } ?: shaped(it.getIcon(0), size)) }
+            .map { App(it.componentName.flattenToString(), obj("names").optString(it.componentName.flattenToString(), it.label.toString()), it.componentName, BitmapFactory.decodeFile(iconFile(it.componentName.flattenToString()).path)?.let { b -> square(BitmapDrawable(resources, b), size).let { q -> shaped(BitmapDrawable(resources, q), size) } } ?: pack(it.componentName)?.let { d -> Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, size, size); d.draw(Canvas(b)) } } ?: shaped(it.getIcon(0), size)) }
             .sortedBy { it.name.lowercase() }
         runOnUiThread { apps = l; render() }
     }
@@ -92,8 +94,8 @@ class Main : Activity() {
     fun shaped(d: Drawable, s: Int): Bitmap {
         val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); val f = s.toFloat(); val k = st.getInt("shape")
         val box = RectF(f * .05f, f * .03f, f * .95f, f * .93f)
-        val r = floatArrayOf(.5f, .34f, .1f, .5f)[k] * box.width()
-        val radii = FloatArray(8) { r }; if (k == 3) { radii[4] = f * .08f; radii[5] = f * .08f }
+        val r = floatArrayOf(.5f, .34f, .1f, .5f, .5f)[k] * box.width()
+        val radii = FloatArray(8) { r }; if (k == 3) { radii[4] = f * .08f; radii[5] = f * .08f }; if (k == 4) for (j in intArrayOf(2, 3, 6, 7)) radii[j] = f * .08f
         val path = Path().apply { addRoundRect(box, radii, Path.Direction.CW) }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF3F5F9.toInt(); setShadowLayer(f * .05f, 0f, f * .035f, 0xA0000000.toInt()) }
         c.drawPath(path, p)
@@ -110,7 +112,7 @@ class Main : Activity() {
         c.drawPath(path, p)
         return bmp
     }
-    fun open(a: App) = la.startMainActivity(a.cn, Process.myUserHandle(), null, null)
+    fun open(a: App) { obj("use").put(a.id, obj("use").optInt(a.id) + 1); save(); la.startMainActivity(a.cn, Process.myUserHandle(), null, null) }
 
     fun tile(icon: Bitmap, name: String, label: Boolean, click: () -> Unit, long: () -> Unit): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(10))
@@ -181,7 +183,7 @@ class Main : Activity() {
     fun glass() = GradientDrawable().apply { setColor(0x8010141F.toInt()); cornerRadius = dp(28).toFloat() }
 
     fun render() {
-        root.removeAllViews(); drawer = null; desk = null; feed = false; resizing = null; frame = null; ensureDesk(); skin = st.optInt("theme", 0)
+        root.removeAllViews(); drawer = null; desk = null; feed = false; resizing = null; frame = null; ensureDesk(); applySkin()
         requestedOrientation = if (st.optBoolean("rotate", true)) -1 else 1
         window.insetsController?.setSystemBarsAppearance(if (st.optBoolean("dark")) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
         window.insetsController?.let { it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -191,7 +193,8 @@ class Main : Activity() {
         if (st.getBoolean("search")) col.addView(TextView(this).apply { text = st.optString("stext", "Buscar"); setTextColor(Color.LTGRAY); background = glass().apply { cornerRadius = dp(st.optInt("sradius", 28)).toFloat(); alpha = st.optInt("salpha", 60) * 255 / 100 }; setPadding(dp(22), dp(14), dp(22), dp(14)); setOnClickListener { searching = true; showDrawer() } })
         col.addView(buildDesk(), LinearLayout.LayoutParams(-1, 0, 1f))
         if (st.optBoolean("dots", true) && pages().length() > 1) col.addView(TextView(this).apply { text = (0 until pages().length()).joinToString("  ") { if (it == page) "●" else "○" }; gravity = Gravity.CENTER; setTextColor(Color.WHITE) })
-        if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass(); minimumHeight = dp(80)
+        if (st.optBoolean("dsb")) col.addView(TextView(this).apply { text = st.optString("stext", "Buscar"); setTextColor(Color.LTGRAY); background = glass(); setPadding(dp(22), dp(12), dp(22), dp(12)); setOnClickListener { searching = true; showDrawer() } }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        if (st.getBoolean("showDock")) col.addView(LinearLayout(this).apply { background = glass().apply { alpha = intArrayOf(255, 0, 255)[st.optInt("dstyle")]; if (st.optInt("dstyle") == 2) setColor(0xFF10141F.toInt()) }; minimumHeight = dp(80)
             list(st.getJSONArray("dock")).chunked(st.optInt("dockn", 5)).let { c -> dockPage = dockPage.coerceIn(0, maxOf(0, c.size - 1)); c.getOrNull(dockPage) ?: emptyList() }.mapNotNull { item(it, false) }.forEach { addView(it, LinearLayout.LayoutParams(0, -2, 1f)) } })
         root.addView(col)
     }
@@ -203,7 +206,8 @@ class Main : Activity() {
             val t = gs().find { it.getString("n") == tab }
             if (t != null) return ok.filter { it in members(t) }
             val used = gs().flatMap { members(it) }.toSet()
-            return gs().filter { !it.optBoolean("tab") }.map { "f:" + it.getString("n") } + ok.filter { it !in used }
+            val top = if (st.optBoolean("freq")) ok.filter { obj("use").optInt(it) > 0 }.sortedByDescending { obj("use").optInt(it) }.take(st.optInt("dcols", 7)) else emptyList()
+            return top + gs().filter { !it.optBoolean("tab") }.map { "f:" + it.getString("n") } + ok.filter { it !in used }
         }
         var shown = entries("")
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(0f, 0xFF1A2342.toInt(), 0xFF090C15.toInt()).apply { alpha = st.optInt("dalpha", 90) * 255 / 100 }; setPadding(dp(16), dp(12), dp(16), 0); isClickable = true }
@@ -213,9 +217,12 @@ class Main : Activity() {
             override fun getCount() = shown.size
             override fun getItem(i: Int) = shown[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, v: View?, p: ViewGroup?): View { val x = item(shown[i], true) ?: View(this@Main); val y = dp(st.optInt("dpad", 24)); x.setPadding(0, y, 0, y); return x }
+            override fun getView(i: Int, v: View?, p: ViewGroup?): View { val x = item(shown[i], true) ?: View(this@Main); val list = st.optInt("dview") == 1; val y = dp(if (list) 6 else st.optInt("dpad", 24)); x.setPadding(if (list) dp(24) else 0, y, 0, y)
+                if (list && x is LinearLayout) { x.orientation = LinearLayout.HORIZONTAL; x.gravity = Gravity.CENTER_VERTICAL }; return x }
         }
         gv.adapter = ad
+        if (st.optInt("dview") == 1) gv.numColumns = 1
+        gv.isFastScrollEnabled = st.optBoolean("fast")
         val found = LinearLayout(this)
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -244,7 +251,7 @@ class Main : Activity() {
     }
 
     fun run(i: Int) {
-        when (st.getJSONArray("g").getInt(i)) {
+        when (st.getJSONArray("g").optInt(i)) {
             1 -> showDrawer()
             2 -> global(4)
             3 -> global(8)
@@ -305,7 +312,7 @@ class Main : Activity() {
 
     fun menu(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show().glass() }
     fun toggle(key: String, id: String) { val l = list(st.getJSONArray(key)).toMutableList(); if (!l.remove(id)) l.add(id); st.put(key, JSONArray(l)); save(); render() }
-    fun appMenu(a: App): Unit = menu(a.name, arrayOf("Poner o quitar en esta pantalla", "Poner o quitar en el dock", "Ocultar del cajón", "Información", "Mover a carpeta", "Quitar de carpeta")) { i ->
+    fun appMenu(a: App): Unit = menu(a.name, arrayOf("Poner o quitar en esta pantalla", "Poner o quitar en el dock", "Ocultar del cajón", "Información", "Mover a carpeta", "Quitar de carpeta", "Editar")) { i ->
         if (i < 2 && st.optBoolean("lock")) return@menu
         when (i) {
             0 -> { toggleDesk(a.id); save(); render() }
@@ -314,9 +321,11 @@ class Main : Activity() {
             3 -> la.startAppDetailsActivity(a.cn, Process.myUserHandle(), null, null)
             4 -> move(a)
             5 -> { leave(a.id); refresh() }
+            6 -> editApp(a)
         }
     }
-    override fun onActivityResult(q: Int, r: Int, d: Intent?) { if (r != RESULT_OK) host.deleteAppWidgetId(pending) else if (q == 1) configure() else place() }
+    override fun onActivityResult(q: Int, r: Int, d: Intent?) { if (q == 7) { d?.data?.let { u -> contentResolver.openInputStream(u)?.use { input -> iconFile(iconFor).outputStream().use { input.copyTo(it) } }; load() }; return }
+        if (r != RESULT_OK) host.deleteAppWidgetId(pending) else if (q == 1) configure() else place() }
 
     fun settings() { save(); startActivity(Intent(this, Config::class.java)) }
     override fun onResume() {

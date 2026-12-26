@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 class Config : Activity() {
     companion object {
-        val gestures = arrayOf("Deslizar arriba", "Deslizar abajo", "Doble toque", "Doble toque y arriba", "Doble toque y abajo", "Pellizcar", "Pellizco inverso", "Dos dedos arriba", "Dos dedos abajo", "Girar a la derecha", "Girar a la izquierda")
+        val gestures = arrayOf("Deslizar arriba", "Deslizar abajo", "Doble toque", "Doble toque y arriba", "Doble toque y abajo", "Pellizcar", "Pellizco inverso", "Dos dedos arriba", "Dos dedos abajo", "Girar a la derecha", "Girar a la izquierda", "Botón de inicio")
         val actions = arrayOf("Ninguno", "Cajón de aplicaciones", "Expandir notificaciones", "Bloquear pantalla", "Ajustes de Orbe", "Página principal", "Ajustes rápidos", "Aplicaciones recientes", "Alternar dock", "Abrir aplicación…", "Buscar")
     }
     private val prefs by lazy { getSharedPreferences("orbe", 0) }
@@ -51,7 +51,7 @@ class Config : Activity() {
         body.addView(label); body.addView(bar)
     }
     private fun pick(title: String, items: Array<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> f(i) }.show().glass() }
-    private fun shape() { val n = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota"); row("Forma de los iconos", n[st.optInt("shape", 1)]) { pick("Forma", n) { st.put("shape", it); save(); render() } } }
+    private fun shape() { val n = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota", "Hoja"); row("Forma de los iconos", n[st.optInt("shape", 1)]) { pick("Forma", n) { st.put("shape", it); save(); render() } } }
 
     private fun render() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = aurora(); fitsSystemWindows = true }
@@ -91,7 +91,7 @@ class Config : Activity() {
                 head("Diseño"); row("Cuadrícula del escritorio", "${st.getInt("cols")} × ${st.optInt("rows", 6)}" + if (st.optBoolean("sub")) " · subcuadrícula" else "") { gridDialog(st) { save(); render() } }
                 slider("Radio de esquina del widget", "wradius", 0, 32, 16)
                 val fx = arrayOf("Deslizar", "Cubo", "Zoom"); row("Efecto de desplazamiento", fx[st.optInt("fx")]) { pick("Efecto", fx) { st.put("fx", it); save(); render() } }
-                slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true); slider("Iconos por página del dock", "dockn", 3, 8, 5)
+                slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true); ch("Fondo del dock", "dstyle", arrayOf("Cristal", "Ninguno", "Sólido")); sw("Búsqueda sobre el dock", "", "dsb", false); slider("Iconos por página del dock", "dockn", 3, 8, 5)
                 head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false); slider("Redondez de la barra", "sradius", 0, 28, 28); slider("Opacidad de la barra", "salpha", 0, 100, 60)
                 row("Texto de la barra", st.optString("stext", "Buscar")) { val e = EditText(this); AlertDialog.Builder(this).setView(e).setPositiveButton("Guardar") { _, _ -> st.put("stext", e.text.toString()); save(); render() }.show() }
                 head("Desplazamiento"); sw("Desplazamiento infinito", "De la última página a la primera", "loop", false); sw("Indicador de páginas", "", "dots", true)
@@ -100,6 +100,7 @@ class Config : Activity() {
             "Cajón de aplicaciones" -> {
                 slider("Columnas del cajón", "dcols", 3, 10, st.optInt("cols", 5)); slider("Opacidad del fondo", "dalpha", 0, 100, 90)
                 sw("Barra de búsqueda en el cajón", "", "dsearch", false); sw("Mostrar teclado al abrir", "Requiere la barra de búsqueda", "kb", false)
+                ch("Vista", "dview", arrayOf("Cuadrícula", "Lista")); sw("Barra de desplazamiento rápido", "", "fast", false); sw("Más usadas primero", "", "freq", false)
                 slider("Espaciado vertical", "dpad", 4, 48, 24)
                 row("Ocultar aplicaciones", "Elige cuáles no aparecen") { hide() }
             }
@@ -107,8 +108,8 @@ class Config : Activity() {
                 row("Paquete de iconos", st.optString("packName", "Del sistema")) { val l = iconPacks()
                     pick("Paquete de iconos", (listOf("Del sistema") + l.map { it.second }).toTypedArray()) { i ->
                         st.put("pack", if (i == 0) "" else l[i - 1].first).put("packName", if (i == 0) "Del sistema" else l[i - 1].second); save(); render() } }
-                shape(); val tn = arrayOf("Azul noche", "Esmeralda", "Ciruela", "Negro puro")
-                row("Tema de menús", tn[st.optInt("theme", 0)]) { pick("Tema", tn) { st.put("theme", it); skin = it; save(); render() } }
+                shape(); val tn = arrayOf("Azul noche", "Esmeralda", "Ciruela", "Negro puro", "Colores del fondo", "Según la hora")
+                row("Tema de menús", tn[st.optInt("theme", 0)]) { pick("Tema", tn) { st.put("theme", it); skin = if (it > 3) 0 else it; save(); render() } }
                 sw("Insignias de notificación", "Contador sobre los iconos", "badges", true)
                 row("Permitir insignias", "Acceso a notificaciones de Android") { startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
                 sw("Rotación de pantalla", "", "rotate", true); sw("Animaciones", "", "anim", true)
@@ -118,7 +119,7 @@ class Config : Activity() {
             "Gestos y entradas" -> {
                 val g = st.getJSONArray("g")
                 gestures.forEachIndexed { n, t -> val ga = st.optJSONObject("ga") ?: JSONObject().also { st.put("ga", it) }
-                    row(t, if (g.getInt(n) == 9) "Abrir " + runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(ga.optString("$n").substringBefore('/'), 0)) }.getOrDefault("app") else actions[g.getInt(n)]) { pick(t, actions) { c ->
+                    row(t, if (g.optInt(n) == 9) "Abrir " + runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(ga.optString("$n").substringBefore('/'), 0)) }.getOrDefault("app") else actions[g.optInt(n)]) { pick(t, actions) { c ->
                         g.put(n, c); save(); render()
                         if (c == 9) { val l = getSystemService(LauncherApps::class.java).getActivityList(null, Process.myUserHandle()).sortedBy { it.label.toString().lowercase() }
                             pick("Aplicación", l.map { it.label.toString() }.toTypedArray()) { ga.put("$n", l[it].componentName.flattenToString()); save(); render() } } } } }
@@ -142,7 +143,7 @@ class Config : Activity() {
             "Labs" -> {
                 sw("Superposición", "Widgets e iconos unos sobre otros", "overlap", false)
                 slider("Duración de animaciones %", "speed", 30, 200, 100)
-                row("Depuración", "Versión 0.7 · Android ${android.os.Build.VERSION.SDK_INT}")
+                row("Depuración", "Versión 0.8 · Android ${android.os.Build.VERSION.SDK_INT}")
             }
             else -> {
                 row("Exportar a un archivo", "Guarda ajustes y posiciones") { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "orbe.json"), 1) }

@@ -39,6 +39,7 @@ fun Main.results(q: String, row: LinearLayout) {
         la.getShortcuts(sq, Process.myUserHandle()).orEmpty().filter { it.shortLabel?.contains(q, true) == true }.take(4)
             .forEach { s -> add("↗ ${s.shortLabel}") { la.startShortcut(s, null, null) } }
     }
+    calc(q)?.let { r -> add(r) {} }
     val e = Uri.encode(q)
     add("Google") { view("https://www.google.com/search?q=$e") }
     add("Play Store") { view("market://search?q=$e") }

@@ -6,7 +6,7 @@ import android.os.Build
 import android.view.WindowManager
 
 var skin = 0
-val themes = arrayOf(0xF0263052.toInt() to 0xF00E1322.toInt(), 0xF01F4A45.toInt() to 0xF00A1A18.toInt(), 0xF04A2740.toInt() to 0xF01A0C17.toInt(), 0xF0222222.toInt() to 0xF0000000.toInt())
+val themes = arrayOf(0xF0263052.toInt() to 0xF00E1322.toInt(), 0xF01F4A45.toInt() to 0xF00A1A18.toInt(), 0xF04A2740.toInt() to 0xF01A0C17.toInt(), 0xF0222222.toInt() to 0xF0000000.toInt(), 0xF0263052.toInt() to 0xF00E1322.toInt(), 0xF0263052.toInt() to 0xF00E1322.toInt())
 fun card(radius: Float, a: Int = themes[skin].first, b: Int = themes[skin].second) =
     GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply { cornerRadius = radius; setStroke(2, 0x33FFFFFF) }
 
