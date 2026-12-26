@@ -40,8 +40,8 @@ class Hold(c: Context, private val down: () -> Unit, private val long: () -> Uni
     }
 }
 
-fun Main.cols() = st.getInt("cols")
-fun Main.rows() = st.optInt("rows", 6)
+fun Main.cols() = st.getInt("cols") * sf()
+fun Main.rows() = st.optInt("rows", 6) * sf()
 fun Main.items(p: Int): List<JSONObject> { val a = pages().getJSONArray(p); return (0 until a.length()).map { a.getJSONObject(it) } }
 fun Main.free(p: Int, w: Int, h: Int, nx: Int, ny: Int, skip: JSONObject?): Pair<Int, Int>? {
     val all = items(p).filter { it !== skip }
@@ -49,7 +49,8 @@ fun Main.free(p: Int, w: Int, h: Int, nx: Int, ny: Int, skip: JSONObject?): Pair
         .filter { (x, y) -> all.none { x < it.getInt("x") + it.getInt("w") && x + w > it.getInt("x") && y < it.getInt("y") + it.getInt("h") && y + h > it.getInt("y") } }
         .minByOrNull { (x, y) -> (x - nx) * (x - nx) + (y - ny) * (y - ny) }
 }
-fun Main.addItem(o: JSONObject, w: Int, h: Int): Boolean {
+fun Main.addItem(o: JSONObject, bw: Int, bh: Int): Boolean {
+    val w = bw * sf(); val h = bh * sf()
     var p = page; var f = free(p, w, h, 0, 0, null)
     if (f == null) { pages().put(JSONArray()); p = pages().length() - 1; page = p; f = free(p, w, h, 0, 0, null) }
     val c = f ?: return false
@@ -61,7 +62,7 @@ fun Main.ensureDesk() {
     val old = st.getJSONArray("pages"); val desk = JSONArray(); st.put("desk", desk)
     for (p in 0 until old.length()) {
         desk.put(JSONArray()); page = p
-        st.optJSONArray("wid")?.optJSONArray(p)?.let { w -> for (i in 0 until w.length()) addItem(JSONObject().put("wg", w.getInt(i)), cols(), 2) }
+        st.optJSONArray("wid")?.optJSONArray(p)?.let { w -> for (i in 0 until w.length()) addItem(JSONObject().put("wg", w.getInt(i)), st.getInt("cols"), 2) }
         val l = old.getJSONArray(p); for (i in 0 until l.length()) addItem(JSONObject().put("a", l.getString(i)), 1, 1)
     }
     page = 0; save()
@@ -77,10 +78,10 @@ fun Main.buildDesk(): View {
             val id = o.getInt("wg"); val info = wm.getAppWidgetInfo(id) ?: continue
             val box = Hold(this, { onWidget = true }, { d.findViewWithTag<View>(o)?.let { startDrag(it, o) } })
             val hv = host.createView(applicationContext, id, info); box.addView(hv)
-            box.post { val k = resources.displayMetrics.density; val w = (box.width / k).toInt(); val h = (box.height / k).toInt(); if (w > 0) hv.updateAppWidgetSize(Bundle(), w, h, w, h) }
+            box.post { val k = resources.displayMetrics.density; val w = ((box.width - box.paddingLeft * 2) / k).toInt(); val h = ((box.height - box.paddingTop * 2) / k).toInt(); if (w > 0) hv.updateAppWidgetSize(Bundle(), w, h, w, h) }
             box
         } else item(o.getString("a"), st.getBoolean("labels"))?.also { x -> x.setPadding(0, 0, 0, 0); x.setOnLongClickListener { startDrag(x, o); true } } ?: continue
-        v.tag = o; d.addView(v)
+        v.tag = o; decorate(v, o); d.addView(v)
     }
     return d
 }
@@ -92,12 +93,24 @@ fun Main.startDrag(v: View, o: JSONObject) {
 fun Main.handleDrag(e: MotionEvent): Boolean {
     val d = desk ?: return false
     resizing?.let { o ->
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) { x0 = e.x; y0 = e.y; base = o.getInt("w") to o.getInt("h") }
-        else {
-            o.put("w", (base.first + ((e.x - x0) / d.cw).roundToInt()).coerceIn(1, cols() - o.getInt("x")))
-            o.put("h", (base.second + ((e.y - y0) / d.ch).roundToInt()).coerceIn(1, rows() - o.getInt("y")))
-            d.requestLayout()
-            if (e.actionMasked == MotionEvent.ACTION_UP) { resizing = null; save(); render() }
+        val f = frame ?: return false
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            val w = IntArray(2); f.getLocationInWindow(w)
+            val h = handles(o, f).map { hypot(e.x - w[0] - it.x, e.y - w[1] - it.y) }
+            edge = h.indices.minByOrNull { h[it] }?.takeIf { h[it] < dp(48) } ?: -1
+            if (edge < 0) { resizing = null; frame = null; save(); render() }
+            x0 = e.x; y0 = e.y; base = intArrayOf(o.getInt("x"), o.getInt("y"), o.getInt("w"), o.getInt("h"))
+        } else if (edge >= 0 && e.actionMasked == MotionEvent.ACTION_MOVE) {
+            val dx = ((e.x - x0) / d.cw).roundToInt(); val dy = ((e.y - y0) / d.ch).roundToInt()
+            var (x, y, w, h) = base
+            when (edge) {
+                0 -> { val n = dx.coerceIn(-x, w - 1); x += n; w -= n }
+                1 -> { val n = dy.coerceIn(-y, h - 1); y += n; h -= n }
+                2 -> w = (w + dx).coerceIn(1, cols() - x)
+                else -> h = (h + dy).coerceIn(1, rows() - y)
+            }
+            if (items(page).none { it !== o && x < it.getInt("x") + it.getInt("w") && x + w > it.getInt("x") && y < it.getInt("y") + it.getInt("h") && y + h > it.getInt("y") }) {
+                o.put("x", x).put("y", y).put("w", w).put("h", h); d.requestLayout(); f.invalidate() }
         }
         return true
     }
@@ -132,15 +145,7 @@ fun Main.sheet(title: String, opts: List<Pair<String, () -> Unit>>) {
         setOnClickListener { d.dismiss(); f() } }, GridLayout.LayoutParams().apply { width = dp(150); height = dp(72); setMargins(dp(6), dp(6), dp(6), dp(6)) }) }
     d.setContentView(box); d.show(); d.glass(); d.window?.setGravity(Gravity.BOTTOM)
 }
-fun Main.itemMenu(o: JSONObject) {
-    val opts = mutableListOf<Pair<String, () -> Unit>>()
-    opts += "✕  Quitar" to { if (o.has("wg")) host.deleteAppWidgetId(o.getInt("wg")); dropItem(page, o); save(); render() }
-    if (o.has("wg")) opts += "⤡  Cambiar tamaño" to { resizing = o; Toast.makeText(this, "Arrastra el dedo para agrandar o reducir; suelta para fijar", Toast.LENGTH_LONG).show() }
-    val id = o.optString("a")
-    gs().find { "f:" + it.getString("n") == id }?.let { g -> opts += "✎  Editar carpeta" to { groupMenu(g) } }
-    apps.find { it.id == id }?.let { a -> opts += "▤  Mover a carpeta" to { move(a); dropItem(page, o); save() }; opts += "⋯  Más opciones" to { appMenu(a) } }
-    sheet(if (o.has("wg")) "Widget" else id.removePrefix("f:").let { n -> apps.find { it.id == n }?.name ?: n }, opts)
-}
+fun Main.itemMenu(o: JSONObject) { desk?.post { popup(o) } }
 fun Main.editMenu() = sheet("Editar inicio", listOf(
     "▦  Widgets" to { widgetPicker() },
     "🖼  Fondo" to { startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Fondo")) },
@@ -151,7 +156,7 @@ fun Main.span(i: AppWidgetProviderInfo): Pair<Int, Int> {
     val k = resources.displayMetrics.density
     var w = ceil(i.minWidth / k / 110).toInt(); var h = ceil(i.minHeight / k / 110).toInt()
     if (Build.VERSION.SDK_INT >= 31 && i.targetCellWidth > 0) { w = i.targetCellWidth; h = i.targetCellHeight }
-    return w.coerceIn(1, cols()) to h.coerceIn(1, rows())
+    return w.coerceIn(1, st.getInt("cols")) to h.coerceIn(1, st.optInt("rows", 6))
 }
 fun Main.widgetPicker() {
     val d = Dialog(this); d.requestWindowFeature(Window.FEATURE_NO_TITLE)

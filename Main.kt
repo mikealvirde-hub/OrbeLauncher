@@ -36,7 +36,9 @@ class Main : Activity() {
     var resizing: JSONObject? = null
     var fresh = false
     var onWidget = false
-    var base = 1 to 1
+    var base = intArrayOf(0, 0, 1, 1)
+    var frame: View? = null
+    var edge = -1
     val shapes = arrayOf("Círculo", "Squircle", "Cuadrado", "Gota")
     val def = """{"pages":[[]],"wid":[[]],"dock":[],"hidden":[],"cols":5,"size":56,"shape":1,"labels":true,"showDock":true,"search":false,"bar":true,"g":[1,2,3,1,4,4,5,1,2,4,1]}"""
 
@@ -93,7 +95,10 @@ class Main : Activity() {
         c.save(); c.clipPath(path)
         val x = box.left.toInt(); val y = box.top.toInt(); val w = box.width().toInt()
         if (d is AdaptiveIconDrawable) listOfNotNull(d.background, d.foreground).forEach { it.setBounds(x - w / 4, y - w / 4, x + w * 5 / 4, y + w * 5 / 4); it.draw(c) }
-        else { d.setBounds(x + w / 8, y + w / 8, x + w * 7 / 8, y + w * 7 / 8); d.draw(c) }
+        else {
+            val t = Bitmap.createBitmap(w, w, Bitmap.Config.ARGB_8888); d.setBounds(0, 0, w, w); d.draw(Canvas(t))
+            val i = if (Color.alpha(t.getPixel(w / 8, w / 8)) > 200) 0 else w / 8
+            d.setBounds(x + i, y + i, x + w - i, y + w - i); d.draw(c) }
         c.restore()
         p.clearShadowLayer(); p.style = Paint.Style.STROKE; p.strokeWidth = f * .015f
         p.color = Color.WHITE; p.shader = LinearGradient(0f, 0f, 0f, f, 0x99FFFFFF.toInt(), 0x11FFFFFF, Shader.TileMode.CLAMP)
@@ -171,7 +176,7 @@ class Main : Activity() {
     fun glass() = GradientDrawable().apply { setColor(0x8010141F.toInt()); cornerRadius = dp(28).toFloat() }
 
     fun render() {
-        root.removeAllViews(); drawer = null; desk = null; ensureDesk(); skin = st.optInt("theme", 0)
+        root.removeAllViews(); drawer = null; desk = null; resizing = null; frame = null; ensureDesk(); skin = st.optInt("theme", 0)
         requestedOrientation = if (st.optBoolean("rotate", true)) -1 else 1
         window.insetsController?.setSystemBarsAppearance(if (st.optBoolean("dark")) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
         window.insetsController?.let { it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -225,6 +230,7 @@ class Main : Activity() {
             box.addView(HorizontalScrollView(this).apply { addView(row) })
         }
         box.addView(gv); root.addView(box)
+        root.getChildAt(0).visibility = View.INVISIBLE
         box.translationY = root.height.toFloat(); box.animate().translationY(0f).setDuration(ms()).start()
         if (st.optBoolean("dsearch") && st.optBoolean("kb")) q.post { q.requestFocus(); q.windowInsetsController?.show(WindowInsets.Type.ime()) }
         drawer = box; grid = gv
@@ -268,7 +274,11 @@ class Main : Activity() {
                 }
                 if (drawer != null) { if (dy > dp(100) && abs(dy) > abs(dx) && grid?.canScrollVertically(-1) == false) { cancel(e); render(); return true } }
                 else if (abs(dx) > dp(70) && abs(dx) > abs(dy)) { cancel(e); page += if (dx < 0) 1 else -1; if (st.optBoolean("loop")) page = (page + pages().length()) % pages().length(); render()
-                    root.getChildAt(0).apply { translationX = if (dx < 0) root.width.toFloat() else -root.width.toFloat(); animate().translationX(0f).setDuration(ms()).start() }; return true }
+                    root.getChildAt(0).apply { val s = if (dx < 0) 1f else -1f
+                        when (st.optInt("fx")) { 1 -> { rotationY = 70f * s; translationX = root.width * .6f * s }
+                            2 -> { scaleX = .75f; scaleY = .75f; alpha = 0f }
+                            else -> translationX = root.width * s }
+                        animate().translationX(0f).rotationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(ms()).start() }; return true }
                 else if (abs(dy) > dp(60)) { cancel(e); run(if (dbl) (if (dy < 0) 3 else 4) else (if (dy < 0) 0 else 1)); return true }
             }
         }

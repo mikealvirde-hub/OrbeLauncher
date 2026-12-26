@@ -85,7 +85,10 @@ class Config : Activity() {
     private fun sub() {
         when (page) {
             "Pantalla de inicio" -> {
-                head("Diseño"); slider("Columnas", "cols", 3, 10, 5); slider("Filas", "rows", 4, 10, 6); slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true)
+                head("Diseño"); row("Cuadrícula del escritorio", "${st.getInt("cols")} × ${st.optInt("rows", 6)}" + if (st.optBoolean("sub")) " · subcuadrícula" else "") { gridDialog(st) { save(); render() } }
+                slider("Radio de esquina del widget", "wradius", 0, 32, 16)
+                val fx = arrayOf("Deslizar", "Cubo", "Zoom"); row("Efecto de desplazamiento", fx[st.optInt("fx")]) { pick("Efecto", fx) { st.put("fx", it); save(); render() } }
+                slider("Tamaño de los iconos", "size", 40, 90, 56); slider("Margen", "margin", 0, 60, 16); sw("Etiquetas", "", "labels", true); sw("Mostrar dock", "", "showDock", true)
                 head("Buscar"); sw("Barra de búsqueda", "En el escritorio", "search", false); slider("Redondez de la barra", "sradius", 0, 28, 28); slider("Opacidad de la barra", "salpha", 0, 100, 60)
                 row("Texto de la barra", st.optString("stext", "Buscar")) { val e = EditText(this); AlertDialog.Builder(this).setView(e).setPositiveButton("Guardar") { _, _ -> st.put("stext", e.text.toString()); save(); render() }.show() }
                 head("Desplazamiento"); sw("Desplazamiento infinito", "De la última página a la primera", "loop", false); sw("Indicador de páginas", "", "dots", true)
